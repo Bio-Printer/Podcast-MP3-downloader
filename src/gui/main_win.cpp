@@ -12,6 +12,8 @@
 #include "../core/settings.h"
 #include "../core/builder.h"
 #include "../core/version.h"
+#include "../core/updater.h"
+#include "nlohmann/json.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -33,6 +35,7 @@
 #include "resource.h"
 
 using namespace pmp3;
+using json = nlohmann::json;
 
 namespace {
 
@@ -399,16 +402,21 @@ void showAbout() {
     MessageBoxW(g.hwnd, W(text).c_str(), L"About", MB_ICONINFORMATION);
 }
 
-void updateYtDlpAsync() {
+void updateAllAsync() {
     EnableWindow(ctl(IDC_UPDATE), FALSE);
-    appendLog("Updating yt-dlp...");
+    appendLog("Updating Podcast MP3 Downloader, yt-dlp, deno and ffmpeg (can take a few minutes)...");
     HWND hwnd = g.hwnd;
     std::thread([hwnd] {
-        int code = 0;
-        std::string outText = updateYtDlp(code);
+        int code = runUpdate([hwnd](const std::string& line) {
+            PostMessageW(hwnd, WM_APP_LOG, 0, (LPARAM) new std::string(line));
+        });
+        json st = json::parse(updateStatusJson(), nullptr, false);
+        std::string summary = st.is_object() ? st.value("step", std::string()) : std::string();
+        if (code != 0 && summary.empty()) summary = "Another update is already running.";
+        if (st.is_object() && st.value("appUpdated", false))
+            summary += " Close this window and open PodcastMP3.exe again to use the new version.";
         std::string v = ytDlpVersion();
-        PostMessageW(hwnd, WM_APP_TEXT, (WPARAM)code,
-                     (LPARAM) new std::string(outText + "\r\nyt-dlp version now: " + v + "\n" + v));
+        PostMessageW(hwnd, WM_APP_TEXT, (WPARAM)code, (LPARAM) new std::string(summary + "\n" + v));
     }).detach();
 }
 
@@ -458,7 +466,7 @@ void createMainControls() {
     add(L"STATIC", L"Paste a video link (Rumble, YouTube, X, Telegram) and press Download MP3.", SS_ENDELLIPSIS, IDC_STATUS);
     add(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_BORDER, IDC_LOG);
     add(L"STATIC", W(versionLine()), SS_ENDELLIPSIS, IDC_VERSIONLINE);
-    add(L"BUTTON", L"Update yt-dlp", WS_TABSTOP | BS_PUSHBUTTON, IDC_UPDATE);
+    add(L"BUTTON", L"Update", WS_TABSTOP | BS_PUSHBUTTON, IDC_UPDATE);
     add(L"BUTTON", L"About", WS_TABSTOP | BS_PUSHBUTTON, IDC_ABOUT);
 
     std::string clip = clipboardUrl();
@@ -567,7 +575,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     stopAutoClose();
                     break;
                 }
-                case IDC_UPDATE: updateYtDlpAsync(); break;
+                case IDC_UPDATE: updateAllAsync(); break;
                 case IDC_ABOUT: showAbout(); break;
             }
             return 0;

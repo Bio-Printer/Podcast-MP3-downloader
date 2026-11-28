@@ -5,6 +5,7 @@
 #include "../src/core/media.h"
 #include "../src/core/settings.h"
 #include "../src/core/util.h"
+#include "../src/core/updater.h"
 
 #include <cstdio>
 #include <fstream>
@@ -392,6 +393,42 @@ static void testPosts() {
     CHECK_EQ(siteOf("https://notx.com/a"), std::string("other"));
 }
 
+static void testUpdater() {
+    CHECK(compareVersions("0.1.20", "0.1.19") > 0);
+    CHECK(compareVersions("0.1.9", "0.1.10") < 0);
+    CHECK(compareVersions("v2.5.6", "2.5.6") == 0);
+    CHECK(compareVersions("2026.10.22", "2026.11.20") < 0);
+    CHECK(compareVersions("2026.11.20.123456", "2026.11.20") > 0);
+    CHECK(compareVersions("1.0", "1.0.0") == 0);
+    CHECK(ffmpegBuildDate("N-121234-gabcdef0123-20261101") == 20261101);
+    CHECK(ffmpegBuildDate("7.1") == 0);
+    CHECK(ffmpegBuildDate("") == 0);
+    CHECK(httpDateToYmd("Fri, 27 Nov 2026 14:15:04 GMT") == 20261127);
+    CHECK(httpDateToYmd("garbage") == 0);
+    CHECK(daysBetween(20261101, 20261127) == 26);
+    CHECK(daysBetween(20251231, 20260101) == 1);
+    CHECK(daysBetween(20260301, 20260228) == -1);
+    std::string hdr =
+        "HTTP/1.1 302 Found\r\nLast-Modified: Mon, 01 Jan 2024 00:00:00 GMT\r\nLocation: x\r\n\r\n"
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nlast-modified: Fri, 27 Nov 2026 14:15:04 GMT\r\n\r\n";
+    CHECK(lastModifiedHeader(hdr) == "Fri, 27 Nov 2026 14:15:04 GMT");
+    CHECK(lastModifiedHeader("HTTP/1.1 200 OK\r\n\r\n").empty());
+    AppRelease r;
+    std::string why;
+    const char* rel =
+        R"J({"version":"0.1.21","build":"20261201-1000","versionFull":"0.1.21 (build 20261201-1000)",)J"
+        R"J("win64":{"file":"PodcastMP3-app-v0.1.21-win64.zip","size":1234}})J";
+    CHECK(parseAppRelease(rel, "win64", r, why));
+    CHECK(r.file == "PodcastMP3-app-v0.1.21-win64.zip" && r.size == 1234);
+    CHECK(appReleaseIsNewer(r, "0.1.20", "20261128-1500"));
+    CHECK(!appReleaseIsNewer(r, "0.1.21", "20261201-1000"));
+    CHECK(appReleaseIsNewer(r, "0.1.21", "20261130-0900"));
+    CHECK(!appReleaseIsNewer(r, "0.1.22", "20261101-0900"));
+    CHECK(!parseAppRelease(rel, "linux-x64", r, why));
+    CHECK(!parseAppRelease(R"({"version":"1","win64":{"file":"../evil.zip"}})", "win64", r, why));
+    CHECK(!parseAppRelease("not json", "win64", r, why));
+}
+
 int main() {
     testSanitize();
     testFormatting();
@@ -405,6 +442,7 @@ int main() {
     testCookies();
     testRumbleEmbed();
     testPosts();
+    testUpdater();
     testSettings();
     testId3();
     std::printf("%d passed, %d failed\n", g_passed, g_failed);

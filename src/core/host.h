@@ -40,8 +40,6 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
                       const std::string& format,
                       std::string& err);
 
-// Runs "yt-dlp -U" and returns its output.
-std::string updateYtDlp(int& exitCode);
 
 // Opens a folder in the file manager, optionally selecting a file.
 bool openInFileManager(const std::string& path, bool selectFile);

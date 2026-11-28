@@ -8,13 +8,18 @@
 <body>
   <header>
     <img src="icons/icon32.png" alt="" width="28" height="28">
-    <div>
+    <div class="grow">
       <h1>Podcast MP3 Downloader</h1>
       <div id="versions" class="versions">Extension v<span id="extVersion"></span></div>
     </div>
+    <button id="update" class="update" title="Update Podcast MP3 Downloader and its tools (yt-dlp, deno, ffmpeg) to the newest versions. The extension reloads itself if it was updated.">⟳ Update</button>
   </header>
 
   <div id="notice" class="notice" hidden></div>
+  <div id="updateBox" class="updatebox" hidden>
+    <div id="updateStep" class="step"></div>
+    <ul id="updateLines"></ul>
+  </div>
 
   <section>
     <div class="label">Playback speed (MP3 and MP4)</div>
@@ -53,7 +58,6 @@
   <footer>
     <button id="openFolder" class="link">Open MP3 folder</button>
     <button id="openApp" class="link">Desktop app</button>
-    <button id="updateYtdlp" class="link">Update yt-dlp</button>
   </footer>
   <script src="sites.js"></script>
   <script src="popup.js"></script>

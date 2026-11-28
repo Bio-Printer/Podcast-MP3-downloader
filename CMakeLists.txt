@@ -19,7 +19,8 @@ add_library(pmp3core STATIC
     src/core/settings.cpp
     src/core/media.cpp
     src/core/job.cpp
-    src/core/host.cpp)
+    src/core/host.cpp
+    src/core/updater.cpp)
 target_include_directories(pmp3core PUBLIC third_party)
 
 if(WIN32)

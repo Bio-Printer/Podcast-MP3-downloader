@@ -43,7 +43,10 @@ Download `PodcastMP3-vX.Y.Z-win64.zip` from
 follow `README.txt` inside it ([packaging/README-install.txt](packaging/README-install.txt)).
 In short: unzip to `C:\Tmp\PodcastMP3`, run `PodcastMP3.exe` once, load
 `C:\Tmp\PodcastMP3\extension` with **Load unpacked** in `edge://extensions`.
-To update, unzip the new ZIP over the same folder; the extension reloads itself.
+To update, click **Update** at the top right of the toolbar popup (from 0.1.20 on): it installs
+the newest release from this repository's `update` branch, updates yt-dlp, deno and ffmpeg from
+their own release pages, and the extension reloads itself. Or unzip a new ZIP over the same
+folder; the extension reloads itself then too.
 
 ## Switching between the official build and your own build
 

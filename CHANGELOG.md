@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.20
+
+- One-click "Update" button at the top right of the popup (and "Update" in
+  PodcastMP3.exe, replacing "Update yt-dlp"). It installs the newest
+  Podcast MP3 Downloader (helper programs and extension files) and updates
+  the bundled yt-dlp, deno and ffmpeg (ffmpeg only when it is a month or more
+  behind, it is a 200 MB download). Afterwards the extension reloads itself
+  with the new files; the popup and a notification list what was updated.
+- Runs in the background; programs in use are moved aside and replaced, so
+  nothing has to be closed. It waits if a download is running.
+- New releases are published on the repository's "update" branch
+  (latest.json + a ZIP without the tools). A Visual Studio build ("EDN -
+  Built") is never overwritten; its tools are still updated.
+- Fixed: the old "Update yt-dlp" could not work with the bundled yt-dlp
+  (the folder version of yt-dlp cannot update itself); it is now replaced
+  with the newest release download.
+- Command line: podcastmp3-host update-tools
+
 ## 0.1.19
 
 - Right-click menu: "Download MP4 video of this video" next to "Download

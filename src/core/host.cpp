@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "builder.h"
 #include "version.h"
+#include "updater.h"
 
 #include <cstdio>
 #include <iostream>
@@ -152,14 +153,6 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
     args = {pathToUtf8(host), "run-job", "--job", jobId, "--url", url, "--speed", formatSpeed(speed), "--bitrate",
             std::to_string(bitrate), "--volume", formatSpeed(volume), "--format", format};
     return spawnDetached(args, err, true);
-}
-
-std::string updateYtDlp(int& exitCode) {
-    std::string out, err;
-    exitCode = runCapture({ytDlpPath(), "-U"}, out, err);
-    std::error_code ec;
-    fs::remove(dataDir() / "yt-dlp-version.json", ec);
-    return trim(out + "\n" + err);
 }
 
 bool openInFileManager(const std::string& path, bool selectFile) {
@@ -442,11 +435,14 @@ std::string handleHostRequest(const std::string& requestJson) {
             err = "The desktop window is only available on Windows.";
 #endif
             if (!err.empty()) reply["error"] = err;
-        } else if (cmd == "updateYtdlp") {
-            int code = 0;
-            reply["output"] = updateYtDlp(code);
-            reply["ok"] = code == 0;
-            reply["ytdlp"] = ytDlpVersion();
+        } else if (cmd == "startUpdate" || cmd == "updateYtdlp") {
+            std::string err;
+            reply["ok"] = startUpdateProcess(err);
+            if (!err.empty()) reply["error"] = err;
+            reply["status"] = json::parse(updateStatusJson());
+        } else if (cmd == "updateStatus") {
+            reply["ok"] = true;
+            reply["status"] = json::parse(updateStatusJson());
         } else {
             reply["error"] = "unknown command: " + cmd;
         }

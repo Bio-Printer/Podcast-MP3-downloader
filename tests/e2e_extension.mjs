@@ -15,6 +15,7 @@ import path from "node:path";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const buildDir = path.resolve(process.argv[2] || "build/linux");
+const siteDir = path.resolve(process.argv[3] || "/tmp/pmp3-site");
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const base = "http://127.0.0.1:8765";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pmp3-e2e-"));
@@ -50,7 +51,8 @@ fs.symlinkSync(ext, link);
 
 // 2. Register the native messaging host inside the test profile.
 const env = { ...process.env, HOME: home, PMP3_EXTRA_NMH_DIR: path.join(userData, "NativeMessagingHosts"),
-              no_proxy: "127.0.0.1,localhost", NO_PROXY: "127.0.0.1,localhost" };
+              no_proxy: "127.0.0.1,localhost", NO_PROXY: "127.0.0.1,localhost",
+              PMP3_UPDATE_URL: base + "/pmp3-update/latest.json" };
 console.log(execFileSync(path.join(buildDir, "podcastmp3-host"), ["register"], { env }).toString().trim());
 
 // 3. Browser with the extension.
@@ -68,6 +70,35 @@ const cdp = await context.browser().newBrowserCDPSession();
 const { id: extId } = await cdp.send("Extensions.loadUnpacked", { path: ext });
 console.log("extension id", extId);
 if (extId !== "dbnhcdhaapecgdcdniigdkgdbhacblhm") fail("unexpected extension id " + extId);
+
+// Waits until Edge runs the extension files with this version_name after the
+// extension reloaded itself. The headless Chromium used here leaves a
+// CDP-loaded extension disabled after chrome.runtime.reload() (Edge's "Load
+// unpacked" extensions come back by themselves); then the test loads it again,
+// as Edge would.
+async function waitForReloadedVersion(versionName, ms = 30000) {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const check = await context.newPage();
+    try {
+      await check.goto(`chrome-extension://${extId}/popup.html`);
+      const v = await check.evaluate(() => chrome.runtime.getManifest().version_name);
+      if (v === versionName) {
+        await check.close();
+        return v;
+      }
+    } catch (e) {
+      if (/ERR_BLOCKED_BY_CLIENT/.test(String(e))) {
+        console.log("  (extension reloaded itself; loading it again as Edge would)");
+        await cdp.send("Extensions.uninstall", { id: extId }).catch(() => {});
+        await cdp.send("Extensions.loadUnpacked", { path: ext });
+      }
+    }
+    await check.close();
+  }
+  return null;
+}
 
 const outDir = path.join(home, "Tmp", "Audio");
 async function waitForMp3(count, timeoutMs = 120000) {
@@ -315,20 +346,9 @@ manifest.version = "0.1.99";
 manifest.version_name = "0.1.99 (build e2e)";
 fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest, null, 2));
 await popup.reload().catch(() => {});
-await popup.waitForTimeout(1500);
+await new Promise((r) => setTimeout(r, 1500)); // the popup may close itself when the extension reloads
 await popup.screenshot({ path: path.join(shots, "4-popup-reloading.png") }).catch(() => {});
-const t0 = Date.now();
-let reloaded = null;
-while (Date.now() - t0 < 20000 && !reloaded) {
-  await new Promise((r) => setTimeout(r, 1000));
-  const check = await context.newPage();
-  try {
-    await check.goto(`chrome-extension://${extId}/popup.html`);
-    const v = await check.evaluate(() => chrome.runtime.getManifest().version_name);
-    if (v === "0.1.99 (build e2e)") reloaded = v;
-  } catch {}
-  await check.close();
-}
+const reloaded = await waitForReloadedVersion("0.1.99 (build e2e)");
 if (!reloaded) fail("extension did not reload itself after the files on disk changed");
 console.log("self-reload OK ->", reloaded);
 
@@ -347,6 +367,50 @@ const toastText = await page.evaluate(() => {
 });
 console.log("after update: toast =", JSON.stringify(toastText), "new jobs =", countJobs() - before);
 if (countJobs() - before !== 1) fail("middle-click after an extension update did not start exactly one job");
+
+// 9. The popup's "Update" button: a newer release (helper + extension files)
+// is published; one click downloads it, installs it over the program folder
+// and the extension reloads itself with the new files.
+{
+  const jobsLeft = () => allJobs().filter((j) => !["done", "failed", "cancelled"].includes(j.state)).length;
+  for (let i = 0; i < 240 && jobsLeft(); i++) await new Promise((r) => setTimeout(r, 500));
+  const pub = path.join(siteDir, "pmp3-update");
+  const pkg = path.join(tmp, "pkg");
+  fs.rmSync(pub, { recursive: true, force: true });
+  fs.mkdirSync(pub, { recursive: true });
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.copyFileSync(path.join(buildDir, "podcastmp3-host"), path.join(pkg, "podcastmp3-host"));
+  fs.chmodSync(path.join(pkg, "podcastmp3-host"), 0o755);
+  fs.cpSync(ext, path.join(pkg, "extension"), { recursive: true });
+  const m2 = JSON.parse(fs.readFileSync(path.join(pkg, "extension", "manifest.json"), "utf8"));
+  m2.version = "0.2.0";
+  m2.version_name = "0.2.0 (build 20990101-0000)";
+  fs.writeFileSync(path.join(pkg, "extension", "manifest.json"), JSON.stringify(m2, null, 2));
+  execFileSync("zip", ["-qr", path.join(pub, "app.zip"), "."], { cwd: pkg });
+  const size = fs.statSync(path.join(pub, "app.zip")).size;
+  fs.writeFileSync(path.join(pub, "latest.json"), JSON.stringify({ version: "0.2.0", build: "20990101-0000",
+    versionFull: "0.2.0 (build 20990101-0000)", "linux-x64": { file: "app.zip", size } }));
+
+  const up = await context.newPage();
+  await up.goto(`chrome-extension://${extId}/popup.html`);
+  await up.waitForTimeout(1000);
+  await up.click("#update");
+  await up.waitForTimeout(400);
+  const during = await up.locator("#updateBox").innerText().catch(() => "");
+  console.log("update box while running:", during.replace(/\n/g, " | "));
+  const v2 = await waitForReloadedVersion("0.2.0 (build 20990101-0000)");
+  if (!v2) fail("the Update button did not install and reload the new version");
+  const after = await context.newPage();
+  await after.goto(`chrome-extension://${extId}/popup.html`);
+  await after.waitForTimeout(2500);
+  const box = await after.locator("#updateBox").innerText();
+  await after.screenshot({ path: path.join(shots, "6-popup-updated.png") });
+  console.log("one-click update ->", v2, "| popup:", box.replace(/\n/g, " | "));
+  if (!/Updated to v0\.2\.0/.test(box) || !/0\.2\.0/.test(fs.readFileSync(path.join(ext, "manifest.json"), "utf8")))
+    fail("update status not shown or files not replaced");
+  const status = JSON.parse(fs.readFileSync(path.join(home, ".local", "share", "podcastmp3", "update-status.json"), "utf8"));
+  if (status.state !== "done" || !status.appUpdated) fail("update status: " + JSON.stringify(status));
+}
 
 await context.close();
 fs.rmSync(link, { force: true });

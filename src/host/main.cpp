@@ -15,6 +15,7 @@
 #include "../core/settings.h"
 #include "../core/builder.h"
 #include "../core/version.h"
+#include "../core/updater.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -54,7 +55,7 @@ static void usage() {
         "  podcastmp3-host info <url>          show what would be downloaded\n"
         "  podcastmp3-host register            connect the helper to Edge/Chrome\n"
         "  podcastmp3-host unregister\n"
-        "  podcastmp3-host update-ytdlp        update the bundled yt-dlp\n"
+        "  podcastmp3-host update-tools        update this program and yt-dlp, deno, ffmpeg\n"
         "  podcastmp3-host --version\n");
 }
 
@@ -191,10 +192,8 @@ static int realMain(const std::vector<std::string>& a) {
         out(report + "\n");
         return ok ? 0 : 1;
     }
-    if (cmd == "update-ytdlp") {
-        int code = 0;
-        out(updateYtDlp(code) + "\n");
-        return code;
+    if (cmd == "update-tools" || cmd == "update-ytdlp") {
+        return runUpdate([](const std::string& line) { out(line + "\n"); });
     }
     if (cmd == "native-host") return runNativeHost();
     Options o;

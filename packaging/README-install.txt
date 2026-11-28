@@ -61,6 +61,15 @@ USING IT
 
 UPDATING TO A NEW VERSION
 -------------------------
+The easy way (from version 0.1.20 on): click the small "Update" button at
+the top right of the toolbar popup. It downloads and installs the newest
+Podcast MP3 Downloader, yt-dlp, deno and (when it is a month or more
+behind) ffmpeg, then the extension reloads itself. The popup shows what was
+updated. Wait until running downloads have finished first. The same button
+is in PodcastMP3.exe. (Needs internet access to github.com,
+raw.githubusercontent.com, api.github.com and dl.deno.land.)
+
+By hand, with a release ZIP:
 1. Close every Podcast MP3 window: the main PodcastMP3.exe window and any
    progress window (bottom-right of the screen). A running PodcastMP3.exe
    can't be replaced, and the unzip program will say "being used by another
@@ -106,8 +115,8 @@ IF SOMETHING GOES WRONG
   download, so once Edge is let in, the download is too.
 - "Helper not connected" in the popup: run PodcastMP3.exe once.
 - A download fails: click "Show log" in the progress window (logs are in
-  %LOCALAPPDATA%\PodcastMP3\logs). Sites change; "Update yt-dlp" in the
-  popup or in PodcastMP3.exe usually fixes it.
+  %LOCALAPPDATA%\PodcastMP3\logs). Sites change; the "Update" button in
+  the popup or in PodcastMP3.exe usually fixes it.
 - Uninstall: in edge://extensions click Remove, run
   "podcastmp3-host.exe unregister" from the program folder, delete the folder.
 

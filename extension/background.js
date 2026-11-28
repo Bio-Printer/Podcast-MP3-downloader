@@ -54,6 +54,75 @@ async function checkVersion(reply) {
   return ping;
 }
 
+// ---- one-click update -------------------------------------------------------
+// The helper downloads and installs the newest Podcast MP3 Downloader and
+// tools in a background process; we watch its status file. If the extension
+// files changed, reload so Edge runs the new ones (checkVersion does that).
+let updatePoll = null;
+let updateMisses = 0;
+
+async function startUpdate() {
+  const r = await native({ cmd: "startUpdate" });
+  if (r.status) await chrome.storage.local.set({ updateStatus: r.status });
+  if (!r.ok) return { ok: false, error: r.error || "Could not start the update" };
+  updateMisses = 0;
+  pollUpdate();
+  return { ok: true };
+}
+
+async function pollUpdate() {
+  clearTimeout(updatePoll);
+  const r = await native({ cmd: "updateStatus" });
+  if (!r.ok || !r.status) {
+    // The helper may be being replaced right now; try again for a while.
+    if (++updateMisses < 60) updatePoll = setTimeout(pollUpdate, 2000);
+    return;
+  }
+  updateMisses = 0;
+  const st = r.status;
+  await chrome.storage.local.set({ updateStatus: st });
+  if (st.state === "running") {
+    updatePoll = setTimeout(pollUpdate, 1000);
+    return;
+  }
+  if (st.appUpdated) {
+    await chrome.storage.local.set({ updateNotify: st.newVersion || "" });
+    await chrome.storage.local.remove("reloadAttemptFor");
+    const ping = await checkVersion();
+    if (ping.reloading) return; // the notification comes after the reload
+    await chrome.storage.local.remove("updateNotify");
+  }
+  notifyUpdate(st);
+}
+
+function notifyUpdate(st) {
+  const ok = st.state === "done";
+  chrome.notifications.create("update", {
+    type: "basic",
+    iconUrl: "icons/icon128.png",
+    title: ok ? (st.appUpdated ? "Podcast MP3 Downloader updated" : "Podcast MP3 Downloader is up to date") : "Update had problems",
+    message: (st.lines || []).join("\n") || st.step || "",
+    priority: ok ? 0 : 1,
+  });
+  chrome.alarms.create("clear:update", { delayInMinutes: NOTIFY_SECONDS / 60 });
+}
+
+// After the reload that an update caused.
+async function afterUpdateReload() {
+  const { updateNotify } = await chrome.storage.local.get("updateNotify");
+  if (updateNotify === undefined) return;
+  await chrome.storage.local.remove("updateNotify");
+  const r = await native({ cmd: "updateStatus" });
+  const st = (r.ok && r.status) || { state: "done", appUpdated: true, lines: [] };
+  if (st.state === "running") {
+    await chrome.storage.local.set({ updateNotify });
+    pollUpdate();
+    return;
+  }
+  await chrome.storage.local.set({ updateStatus: st });
+  notifyUpdate(st);
+}
+
 // ---- jobs ----------------------------------------------------------------
 let pollTimer = null;
 const known = {}; // jobId -> last state
@@ -226,6 +295,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "native":
         sendResponse(await native(msg.payload));
         break;
+      case "updateTools":
+        sendResponse(await startUpdate());
+        break;
+      case "updateStatus": {
+        const r = await native({ cmd: "updateStatus" });
+        if (r.ok && r.status && r.status.state === "running") pollUpdate(); // keep watching it
+        sendResponse(r);
+        break;
+      }
       default:
         sendResponse({ ok: false, error: "unknown message" });
     }
@@ -595,6 +673,7 @@ chrome.runtime.onInstalled.addListener(() => {
   injectIntoOpenTabs();
   chrome.alarms.create("versionCheck", { periodInMinutes: 5 });
   checkVersion();
+  afterUpdateReload();
 });
 
 chrome.runtime.onStartup.addListener(() => {

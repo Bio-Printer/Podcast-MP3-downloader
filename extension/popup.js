@@ -82,6 +82,7 @@ async function showVersions() {
     );
     $("sendTab").disabled = true;
     $("sendTabVideo").disabled = true;
+    $("update").disabled = true;
     return false;
   }
   const match = ping.hostVersionFull && myVersion === ping.hostVersionFull;
@@ -158,14 +159,53 @@ $("sendTabVideo").addEventListener("click", () => sendTab("mp4"));
 
 $("openFolder").addEventListener("click", () => native({ cmd: "open" }));
 $("openApp").addEventListener("click", () => native({ cmd: "openApp" }));
-$("updateYtdlp").addEventListener("click", async () => {
-  $("updateYtdlp").textContent = "Updating...";
-  const r = await native({ cmd: "updateYtdlp" });
-  $("updateYtdlp").textContent = r.ok ? "yt-dlp " + (r.ytdlp || "updated") : "Update failed";
-  if (!r.ok) notice("yt-dlp update: " + escapeHtml(r.output || r.error || "failed"));
+// ---- one-click update (the background page runs it and keeps the status) ----
+function showUpdate(st) {
+  const box = $("updateBox");
+  const btn = $("update");
+  if (!st || !st.state || st.state === "idle") {
+    box.hidden = true;
+    btn.disabled = false;
+    btn.textContent = "⟳ Update";
+    return;
+  }
+  const running = st.state === "running";
+  btn.disabled = running;
+  btn.textContent = running ? "Updating..." : "⟳ Update";
+  box.hidden = false;
+  box.classList.toggle("failed", st.state === "failed");
+  $("updateStep").textContent = st.step || (running ? "Updating..." : "");
+  const ul = $("updateLines");
+  ul.innerHTML = "";
+  for (const line of st.lines || []) {
+    const li = document.createElement("li");
+    li.textContent = line;
+    if (/could not|failed|in use|not complete|incomplete|running\./i.test(line)) li.className = "err";
+    ul.appendChild(li);
+  }
+}
+
+$("update").addEventListener("click", async () => {
+  showUpdate({ state: "running", step: "Starting the update..." });
+  const r = await bg({ type: "updateTools" });
+  if (!r.ok) showUpdate({ state: "failed", step: r.error || "Could not start the update" });
 });
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.updateStatus) showUpdate(changes.updateStatus.newValue);
+});
+
+async function restoreUpdate() {
+  // The helper keeps the status of the last update (it survives a reload of
+  // the extension); show a running one, or a finished one for 10 minutes.
+  const r = await bg({ type: "updateStatus" });
+  const st = r.ok && r.status ? r.status : (await chrome.storage.local.get("updateStatus")).updateStatus;
+  const fresh = st && (st.state === "running" || Date.now() / 1000 - (st.updated || 0) < 600);
+  showUpdate(fresh ? st : null);
+}
 
 (async () => {
   await renderSpeeds();
+  restoreUpdate();
   if (await showVersions()) refreshJobs();
 })();
