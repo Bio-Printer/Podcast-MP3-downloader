@@ -61,14 +61,15 @@ button.update:disabled { opacity: .55; cursor: default; }
 .updatebox ul { margin: 4px 0 0; padding-left: 16px; color: var(--muted); }
 .updatebox li.err { color: var(--err); }
 /* "both" buttons over the gaps between the speed buttons: one download, two MP3s */
-.speedwrap { position: relative; padding-top: 29px; }
-.pairs { position: absolute; top: 0; left: 0; right: 0; height: 17px; }
+.speedwrap { position: relative; padding-top: 58px; }
+.pairs { position: absolute; top: 0; left: 0; right: 0; height: 46px; }
 .pairs button { position: absolute; top: 0; transform: translateX(-50%); height: 17px; padding: 0 6px; border: 1px solid var(--accent);
                 border-radius: 9px; background: var(--bg); color: var(--accent); font: inherit; font-size: 10.5px; font-weight: 600;
                 line-height: 15px; cursor: pointer; white-space: nowrap; z-index: 1; }
 .pairs button:hover, .pairs button:focus-visible { background: var(--accent); color: var(--accent-fg); }
 .pairs button:disabled { opacity: .45; cursor: default; }
-.pairlines { position: absolute; left: 0; top: 0; width: 100%; height: 29px; pointer-events: none; overflow: visible; }
+.pairs button.pairhl { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.pairlines { position: absolute; left: 0; top: 0; width: 100%; height: 58px; pointer-events: none; overflow: visible; }
 .pairlines line { stroke: var(--accent); stroke-width: 1.3; opacity: .75; }
 .pairlines line.hl { stroke-width: 2; opacity: 1; }
 .pairlines path { fill: var(--accent); opacity: .75; }

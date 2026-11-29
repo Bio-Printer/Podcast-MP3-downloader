@@ -24,11 +24,12 @@ struct JobRequest {
     std::string url;      // page URL as given by the user
     double speed = 1.5;
     double speed2 = 0;    // > 0: also make a second MP3 at this speed (one download)
+    double speed3 = 0;    // > 0: and a third one
     int bitrateKbps = 192;
     double volume = 1.25;
     std::string outputDir;
     std::string tempoEngine = "rubberband";
-    std::string fileNameTemplate = "{date} {speed}x {channel} - {title}";
+    std::string fileNameTemplate = "{date} {speed}x {title}";
     std::string source = "app";  // "app", "extension", "cli"
     std::string format = "mp3";  // "mp3" (audio) or "mp4" (video with the same speed/volume changes)
     bool video() const { return format == "mp4"; }
@@ -45,7 +46,8 @@ struct JobStatus {
     std::string output;    // final MP3 path when done
     std::string error;
     double speed = 1.5;
-    double speed2 = 0;     // second speed of a two-speed job, else 0
+    double speed2 = 0;     // second speed of a two/three-speed job, else 0
+    double speed3 = 0;     // third speed of a three-speed job, else 0
     int bitrateKbps = 192;
     double volume = 1.25;
     double duration = 0;   // source duration (seconds)

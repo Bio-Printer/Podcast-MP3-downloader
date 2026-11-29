@@ -37,7 +37,7 @@ std::string extensionVersionOnDisk();  // "version" + "version_name" of extensio
 
 // Starts a job in its own process (GUI window on Windows).
 bool launchJobProcess(const std::string& jobId, const std::string& url, double speed, int bitrate, double volume,
-                      const std::string& format, std::string& err, double speed2 = 0);
+                      const std::string& format, std::string& err, double speed2 = 0, double speed3 = 0);
 
 
 // Opens a folder in the file manager, optionally selecting a file.

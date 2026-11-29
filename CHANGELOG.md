@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.22
+
+- File names no longer include the channel: "2025-12-24 1.25x Title.mp3".
+  (The channel is still in the MP3's tags, as artist.)
+- "All 3" buttons above the "both" buttons, one over each gap between two
+  "both" buttons, with a line to each of them. Clicking one saves three
+  MP3s (e.g. 1.25x, 1.5x and 1.75x) from a single download. Hovering one
+  highlights its two "both" buttons and its three speeds.
+- Command line: --speed2 and --speed3 for two or three speeds.
+
 ## 0.1.21
 
 - File names now show the speed right after the date, also at 1x:

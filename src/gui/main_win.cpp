@@ -684,12 +684,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         g.request.id = jobId;
         g.request.source = "extension";
         g.request.format = normalizeFormat(argValue(args, "--format"));
-        std::string speed2 = argValue(args, "--speed2");
-        if (!speed2.empty()) {
-            Settings two = s;
-            two.speed = std::atof(speed2.c_str());
-            normalizeSettings(two);
-            if (std::fabs(two.speed - s.speed) > 0.001) g.request.speed2 = two.speed;
+        // Two- or three-speed job ("both" / "All 3" buttons in the popup).
+        for (const char* opt : {"--speed2", "--speed3"}) {
+            std::string v = argValue(args, opt);
+            if (v.empty()) continue;
+            Settings more = s;
+            more.speed = std::atof(v.c_str());
+            normalizeSettings(more);
+            if (std::fabs(more.speed - s.speed) < 0.001 || std::fabs(more.speed - g.request.speed2) < 0.001) continue;
+            (g.request.speed2 > 0 ? g.request.speed3 : g.request.speed2) = more.speed;
         }
     }
 

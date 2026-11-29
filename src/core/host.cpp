@@ -136,7 +136,7 @@ std::string extensionVersionOnDisk() {
 // ---- launching ---------------------------------------------------------
 
 bool launchJobProcess(const std::string& jobId, const std::string& url, double speed, int bitrate, double volume,
-                      const std::string& format, std::string& err, double speed2) {
+                      const std::string& format, std::string& err, double speed2, double speed3) {
     fs::path dir = executableDir();
     std::error_code ec;
     std::vector<std::string> args;
@@ -146,6 +146,7 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
         args = {pathToUtf8(gui), "--job", jobId, "--url", url, "--speed", formatSpeed(speed), "--bitrate",
                 std::to_string(bitrate), "--volume", formatSpeed(volume), "--format", format};
         if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
+        if (speed3 > 0) args.insert(args.end(), {"--speed3", formatSpeed(speed3)});
         return spawnDetached(args, err, false);
     }
     fs::path host = dir / L"podcastmp3-host.exe";
@@ -155,6 +156,7 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
     args = {pathToUtf8(host), "run-job", "--job", jobId, "--url", url, "--speed", formatSpeed(speed), "--bitrate",
             std::to_string(bitrate), "--volume", formatSpeed(volume), "--format", format};
     if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
+    if (speed3 > 0) args.insert(args.end(), {"--speed3", formatSpeed(speed3)});
     return spawnDetached(args, err, true);
 }
 
@@ -358,11 +360,17 @@ std::string handleHostRequest(const std::string& requestJson) {
                 st.volume = check.volume;
                 st.format = normalizeFormat(req.value("format", "mp3"));
                 // Two-speed MP3 job: a second speed (one download, two MP3 files).
-                if (st.format == "mp3" && req.contains("speed2") && req["speed2"].is_number()) {
-                    Settings two = check;
-                    two.speed = req["speed2"].get<double>();
-                    normalizeSettings(two);
-                    if (std::fabs(two.speed - st.speed) > 0.001) st.speed2 = two.speed;
+                // ... or three ("All 3"): speed3.
+                if (st.format == "mp3") {
+                    for (const char* key : {"speed2", "speed3"}) {
+                        if (!req.contains(key) || !req[key].is_number()) continue;
+                        Settings more = check;
+                        more.speed = req[key].get<double>();
+                        normalizeSettings(more);
+                        if (std::fabs(more.speed - st.speed) < 0.001 || std::fabs(more.speed - st.speed2) < 0.001)
+                            continue;
+                        (st.speed2 > 0 ? st.speed3 : st.speed2) = more.speed;
+                    }
                 }
                 st.state = JobState::Queued;
                 st.message = "Starting...";
@@ -383,7 +391,7 @@ std::string handleHostRequest(const std::string& requestJson) {
                 if (req.contains("userAgent") && req["userAgent"].is_string())
                     writeTextFileAtomic(jobUserAgentFile(st.id), req["userAgent"].get<std::string>());
                 std::string err;
-                if (launchJobProcess(st.id, url, check.speed, check.bitrateKbps, check.volume, st.format, err, st.speed2)) {
+                if (launchJobProcess(st.id, url, check.speed, check.bitrateKbps, check.volume, st.format, err, st.speed2, st.speed3)) {
                     reply["ok"] = true;
                     reply["jobId"] = st.id;
                     reply["job"] = jobToJson(st);

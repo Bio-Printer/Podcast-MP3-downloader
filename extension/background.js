@@ -195,14 +195,16 @@ async function rumbleInfo(url) {
 }
 
 // format: "mp3" (audio, the normal case) or "mp4" (video with the same speed
-// and volume changes). speeds: optional [a, b] for one download saved as two
-// MP3s (the popup's "both" buttons); otherwise the chosen speed.
+// and volume changes). speeds: optional [a, b] or [a, b, c] for one download
+// saved as two or three MP3s (the popup's "both" / "All 3" buttons);
+// otherwise the chosen speed.
 async function startJob(url, title, format, speeds) {
   const p = await prefs();
   format = format === "mp4" ? "mp4" : "mp3";
-  const two = format === "mp3" && Array.isArray(speeds) && speeds.length === 2 ? speeds.map(Number) : null;
+  const two = format === "mp3" && Array.isArray(speeds) && speeds.length >= 2 ? speeds.slice(0, 3).map(Number) : null;
   const msg = { cmd: "start", url, title, speed: two ? two[0] : p.speed, bitrateKbps: p.bitrateKbps, volume: p.volume, format };
   if (two) msg.speed2 = two[1];
+  if (two && two[2]) msg.speed3 = two[2];
   const site = PMP3Sites.siteForUrl(url);
   if (site && site.cookieDomain) {
     msg.cookies = await siteCookies(site.cookieDomain);
@@ -220,12 +222,17 @@ async function startJob(url, title, format, speeds) {
     reply.error =
       "The Podcast MP3 helper program is not connected. Run PodcastMP3.exe once from its folder, then try again.";
   }
-  return { ...reply, speed: two ? two.join("x and ") : p.speed, format, speeds: two };
+  return { ...reply, speed: two ? speedList(two) : p.speed, format, speeds: two };
+}
+
+// [1.25, 1.5, 1.75] -> "1.25x, 1.5x and 1.75" (the caller adds the last "x")
+function speedList(list) {
+  return list.slice(0, -1).join("x, ") + "x and " + list[list.length - 1];
 }
 
 // "MP3 download started at 1.5x" / "MP4 video download started at 1.5x"
 function startedText(reply) {
-  return `${reply.format === "mp4" ? "MP4 video" : reply.speeds ? "Two MP3s" : "MP3"} download started at ${reply.speed}x`;
+  return `${reply.format === "mp4" ? "MP4 video" : reply.speeds ? (reply.speeds.length === 3 ? "Three MP3s" : "Two MP3s") : "MP3"} download started at ${reply.speed}x`;
 }
 
 function schedulePoll(ms) {
@@ -251,7 +258,7 @@ async function poll() {
 
 function notifyFinished(j) {
   const ok = j.state === "done";
-  const kind = j.format === "mp4" ? "MP4 video" : j.speed2 ? "2 MP3s" : "MP3";
+  const kind = j.format === "mp4" ? "MP4 video" : j.speed3 ? "3 MP3s" : j.speed2 ? "2 MP3s" : "MP3";
   chrome.notifications.create("job:" + j.id, {
     type: "basic",
     iconUrl: "icons/icon128.png",
@@ -451,8 +458,8 @@ async function dropPostsWithoutVideo(tabId, videos) {
 // (largest first); the selected player is outlined so it is clear which is
 // which. Runs inside the page, so it must not use anything from this file.
 function showVideoChooser(videos, speed, format, speeds) {
-  const kind = format === "mp4" ? "MP4 video" : speeds ? "two MP3s" : "MP3";
-  if (speeds) speed = speeds.join("x and ");
+  const kind = format === "mp4" ? "MP4 video" : speeds ? (speeds.length === 3 ? "three MP3s" : "two MP3s") : "MP3";
+  if (speeds) speed = speeds.slice(0, -1).join("x, ") + "x and " + speeds[speeds.length - 1];
   const old = document.getElementById("pmp3-chooser");
   if (old) old.remove();
   const frames = document.querySelectorAll("iframe, embed, object");

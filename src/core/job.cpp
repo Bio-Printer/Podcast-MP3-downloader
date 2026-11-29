@@ -50,6 +50,7 @@ std::string jobStatusToJson(const JobStatus& s) {
               {"error", s.error},
               {"speed", s.speed},
               {"speed2", s.speed2},
+              {"speed3", s.speed3},
               {"bitrateKbps", s.bitrateKbps},
               {"volume", s.volume},
               {"duration", s.duration},
@@ -76,6 +77,7 @@ bool jobStatusFromJson(const std::string& text, JobStatus& s) {
     s.error = j.value("error", "");
     s.speed = j.value("speed", 1.5);
     s.speed2 = j.value("speed2", 0.0);
+    s.speed3 = j.value("speed3", 0.0);
     s.bitrateKbps = j.value("bitrateKbps", 192);
     s.volume = j.value("volume", 1.0);
     s.duration = j.value("duration", 0.0);
@@ -148,6 +150,7 @@ JobRunner::JobRunner(JobRequest req, UpdateFn onUpdate, LogFn onLog)
     status_.url = req_.url;
     status_.speed = req_.speed;
     status_.speed2 = req_.video() ? 0 : req_.speed2;
+    status_.speed3 = req_.video() ? 0 : req_.speed3;
     status_.bitrateKbps = req_.bitrateKbps;
     status_.volume = req_.volume;
     status_.version = PMP3_VERSION_FULL;
@@ -286,7 +289,7 @@ JobStatus JobRunner::run() {
     double tRead = 0, tDownload = 0, tConvert = 0;
     status_.started = nowLocalString();
     log(std::string(PMP3_PRODUCT_NAME " v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME " - job " + req_.id);
-    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x" + (req_.speed2 > 0 ? " and " + formatSpeed(req_.speed2) + "x" : std::string()) + "  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  output " + req_.outputDir);
+    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x" + (req_.speed2 > 0 ? " and " + formatSpeed(req_.speed2) + "x" : std::string()) + (req_.speed3 > 0 ? " and " + formatSpeed(req_.speed3) + "x" : std::string()) + "  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  output " + req_.outputDir);
 
     // Lets the browser extension cancel us by creating <id>.cancel.
     std::atomic<bool> watching{true};
@@ -617,8 +620,13 @@ JobStatus JobRunner::run() {
     // A two-speed job converts the same download twice (e.g. 1.25x and 1.5x).
     const std::string kind = req_.video() ? "MP4" : "MP3";
     std::vector<double> speeds = {req_.speed};
-    if (!req_.video() && req_.speed2 > 0 && std::fabs(req_.speed2 - req_.speed) > 0.001) {
-        speeds.push_back(req_.speed2);
+    if (!req_.video()) {
+        // A two- or three-speed job ("both" / "All 3" buttons).
+        for (double extra : {req_.speed2, req_.speed3}) {
+            bool dup = false;
+            for (double have : speeds) dup = dup || std::fabs(extra - have) < 0.001;
+            if (extra > 0 && !dup) speeds.push_back(extra);
+        }
         std::sort(speeds.begin(), speeds.end());
     }
     status_.state = JobState::Converting;
@@ -772,7 +780,8 @@ JobStatus JobRunner::run() {
                           (info.duration > 0 ? ", " + savedParts.front() : std::string());
     } else {
         std::string parts;
-        for (const auto& p : savedParts) parts += (parts.empty() ? "" : " and ") + p;
+        for (size_t i = 0; i < savedParts.size(); ++i)
+            parts += (i == 0 ? "" : i + 1 == savedParts.size() ? " and " : ", ") + savedParts[i];
         status_.message = "Saved " + std::to_string(savedFiles.size()) + " MP3s: " + parts;
     }
     status_.finished = nowLocalString();

@@ -1,6 +1,6 @@
 // podcastmp3-host: command line tool and Edge native-messaging helper.
 //
-//   podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]
+//   podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--speed3 1.75] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]
 //   podcastmp3-host info <url>
 //   podcastmp3-host register | unregister
 //   podcastmp3-host --version
@@ -51,7 +51,7 @@ static void usage() {
     out(std::string(PMP3_PRODUCT_NAME " helper v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME +
         "\n\n"
         "Usage:\n"
-        "  podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]\n"
+        "  podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--speed3 1.75] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]\n"
         "  podcastmp3-host info <url>          show what would be downloaded\n"
         "  podcastmp3-host register            connect the helper to Edge/Chrome\n"
         "  podcastmp3-host unregister\n"
@@ -61,7 +61,7 @@ static void usage() {
 
 struct Options {
     std::string url, out, engine, jobId, format;
-    double speed = 0, speed2 = 0;
+    double speed = 0, speed2 = 0, speed3 = 0;
     int bitrate = 0;
     double volume = 0;
 };
@@ -78,6 +78,8 @@ static bool parseOptions(const std::vector<std::string>& a, size_t start, Option
             o.speed = std::atof(v.c_str());
         else if (a[i] == "--speed2" && next(v))
             o.speed2 = std::atof(v.c_str());
+        else if (a[i] == "--speed3" && next(v))
+            o.speed3 = std::atof(v.c_str());
         else if (a[i] == "--bitrate" && next(v))
             o.bitrate = std::atoi(v.c_str());
         else if (a[i] == "--volume" && next(v))
@@ -113,11 +115,13 @@ static JobRequest makeRequest(const Options& o) {
     JobRequest r = requestFromSettings(s, o.url);
     if (!o.jobId.empty()) r.id = o.jobId;
     if (!o.format.empty()) r.format = normalizeFormat(o.format);
-    if (o.speed2 > 0) {
-        Settings two = s;
-        two.speed = o.speed2;
-        normalizeSettings(two);
-        if (two.speed != s.speed) r.speed2 = two.speed;
+    for (double extra : {o.speed2, o.speed3}) {
+        if (extra <= 0) continue;
+        Settings more = s;
+        more.speed = extra;
+        normalizeSettings(more);
+        if (more.speed == s.speed || more.speed == r.speed2) continue;
+        (r.speed2 > 0 ? r.speed3 : r.speed2) = more.speed;
     }
     return r;
 }

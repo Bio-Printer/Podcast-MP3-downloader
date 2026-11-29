@@ -55,6 +55,9 @@ async function renderSpeeds() {
 // Small "both" buttons centered over the gap between two neighbouring speed
 // buttons, with a line to each of the two: one download saved as two MP3s
 // (e.g. 1.25x and 1.5x), so the speed can be switched part way through.
+// Above them, "All 3" buttons over the gap between two neighbouring "both"
+// buttons, with a line to each: three MP3s (e.g. 1.25x, 1.5x and 1.75x).
+const ROW = 29; // height of one row of small buttons plus its lines
 function renderPairs() {
   const wrap = $("pairs").parentElement;
   const pairs = $("pairs");
@@ -65,48 +68,68 @@ function renderPairs() {
   if (speedButtons.length < 2) return;
   const base = wrap.getBoundingClientRect();
   const ns = "http://www.w3.org/2000/svg";
-  const lineTop = 17; // bottom of the "both" buttons
-  const lineEnd = 28; // just above the speed buttons
-  for (let i = 0; i + 1 < speedButtons.length; i++) {
-    const a = SPEEDS[i], b = SPEEDS[i + 1];
-    const left = speedButtons[i].getBoundingClientRect();
-    const right = speedButtons[i + 1].getBoundingClientRect();
-    const cx = (left.right + right.left) / 2 - base.left;
+  // A line with a small arrow head from (x1, y1) down to (x2, y2).
+  const arrow = (x1, y1, x2, y2) => {
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", x1);
+    line.setAttribute("y1", y1);
+    line.setAttribute("x2", x2);
+    line.setAttribute("y2", y2 - 1);
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+    const bx = x2 - ux * 4.5, by = y2 - uy * 4.5;
+    const head = document.createElementNS(ns, "path");
+    head.setAttribute("d", `M${x2},${y2} L${bx - uy * 2.6},${by + ux * 2.6} L${bx + uy * 2.6},${by - ux * 2.6} Z`);
+    svg.append(line, head);
+    return [line, head];
+  };
+  // One small button at (cx, top) pointing at two targets {el, x, y}.
+  const make = (label, cx, top, speeds, targets, highlight) => {
     const btn = document.createElement("button");
-    btn.textContent = "both";
+    btn.textContent = label;
     btn.style.left = cx + "px";
-    btn.title = `Download two MP3s of this tab: ${a}x and ${b}x (downloaded once, saved at both speeds)`;
-    btn.setAttribute("aria-label", `Download MP3s at ${a}x and ${b}x`);
-    btn.className = "pair";
+    btn.style.top = top + "px";
+    const list = speeds.slice(0, -1).join("x, ") + "x and " + speeds[speeds.length - 1] + "x";
+    const n = speeds.length === 3 ? "three" : "two";
+    btn.title = `Download ${n} MP3s of this tab: ${list} (downloaded once, saved at each speed)`;
+    btn.setAttribute("aria-label", `Download MP3s at ${list}`);
+    btn.className = speeds.length === 3 ? "all3" : "pair";
     pairs.appendChild(btn);
-    // A line (with a small arrow head) from the button to each speed button.
     const marks = [];
-    for (const [rect, frac] of [[left, 0.72], [right, 0.28]]) {
-      const x2 = rect.left + rect.width * frac - base.left;
-      const line = document.createElementNS(ns, "line");
-      line.setAttribute("x1", cx);
-      line.setAttribute("y1", lineTop);
-      line.setAttribute("x2", x2);
-      line.setAttribute("y2", lineEnd - 1);
-      const dx = x2 - cx, dy = lineEnd - lineTop, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
-      const head = document.createElementNS(ns, "path");
-      const tipX = x2, tipY = lineEnd, bx = tipX - ux * 4.5, by = tipY - uy * 4.5;
-      head.setAttribute("d", `M${tipX},${tipY} L${bx - uy * 2.6},${by + ux * 2.6} L${bx + uy * 2.6},${by - ux * 2.6} Z`);
-      svg.append(line, head);
-      marks.push(line, head);
-    }
+    for (const t of targets) marks.push(...arrow(cx, top + 17, t.x, t.y));
     const hl = (on) => {
       for (const m of marks) m.classList.toggle("hl", on);
-      speedButtons[i].classList.toggle("pairhl", on);
-      speedButtons[i + 1].classList.toggle("pairhl", on);
+      for (const el of highlight) el.classList.toggle("pairhl", on);
     };
     btn.addEventListener("mouseenter", () => hl(true));
     btn.addEventListener("mouseleave", () => hl(false));
     btn.addEventListener("focus", () => hl(true));
     btn.addEventListener("blur", () => hl(false));
-    btn.addEventListener("click", () => sendTab("mp3", [a, b]));
+    btn.addEventListener("click", () => sendTab("mp3", speeds));
+    return btn;
+  };
+  const speedTop = 2 * ROW; // the speed buttons start below both rows
+  const both = [];
+  for (let i = 0; i + 1 < speedButtons.length; i++) {
+    const left = speedButtons[i].getBoundingClientRect();
+    const right = speedButtons[i + 1].getBoundingClientRect();
+    const cx = (left.right + right.left) / 2 - base.left;
+    const b = make("both", cx, ROW, [SPEEDS[i], SPEEDS[i + 1]], [
+      { x: left.left + left.width * 0.72 - base.left, y: speedTop - 1 },
+      { x: right.left + right.width * 0.28 - base.left, y: speedTop - 1 },
+    ], [speedButtons[i], speedButtons[i + 1]]);
+    both.push({ b, cx });
+  }
+  // Measure the "both" buttons once they are laid out, then add "All 3".
+  for (let i = 0; i + 1 < both.length; i++) {
+    const l = both[i].b.getBoundingClientRect(), r = both[i + 1].b.getBoundingClientRect();
+    const cx = (l.right + r.left) / 2 - base.left;
+    make("All 3", cx, 0, [SPEEDS[i], SPEEDS[i + 1], SPEEDS[i + 2]], [
+      { x: l.left + l.width * 0.75 - base.left, y: ROW - 1 },
+      { x: r.left + r.width * 0.25 - base.left, y: ROW - 1 },
+    ], [both[i].b, both[i + 1].b, speedButtons[i], speedButtons[i + 1], speedButtons[i + 2]]);
   }
 }
+window.addEventListener("resize", renderPairs);
 
 function showVolume(v) {
   $("volumeValue").textContent = Number(v).toFixed(2).replace(/0$/, "") + "x";
@@ -171,7 +194,7 @@ function jobLine(j) {
   li.innerHTML =
     `<div class="t" title="${escapeHtml(title)}">${escapeHtml(title)}</div>` +
     (final ? "" : `<div class="bar"><div style="width:${Math.max(2, j.percent || 0)}%"></div></div>`) +
-    `<div class="m ${j.state === "failed" ? "err" : ""}">${escapeHtml(msg)}${j.state === "done" ? "" : " · " + escapeHtml(j.speed) + "x" + (j.speed2 ? " + " + escapeHtml(j.speed2) + "x" : "")}` +
+    `<div class="m ${j.state === "failed" ? "err" : ""}">${escapeHtml(msg)}${j.state === "done" ? "" : " · " + escapeHtml(j.speed) + "x" + (j.speed2 ? " + " + escapeHtml(j.speed2) + "x" : "") + (j.speed3 ? " + " + escapeHtml(j.speed3) + "x" : "")}` +
     `${j.route ? " · via " + escapeHtml(j.route) : ""}</div>` +
     `<div class="acts"></div>`;
   const acts = li.querySelector(".acts");
@@ -186,7 +209,7 @@ function jobLine(j) {
   if (!final) add("Cancel", () => native({ cmd: "cancel", jobId: j.id }).then(refreshJobs));
   if (j.state === "failed")
     add("Try again", () =>
-      bg({ type: "start", url: j.url, title: j.title, format: j.format, speeds: j.speed2 ? [j.speed, j.speed2] : undefined }).then(refreshJobs));
+      bg({ type: "start", url: j.url, title: j.title, format: j.format, speeds: j.speed2 ? [j.speed, j.speed2, j.speed3].filter(Boolean) : undefined }).then(refreshJobs));
   return li;
 }
 

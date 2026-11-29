@@ -345,16 +345,18 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   await popup.reload();
   await popup.waitForTimeout(1500);
   const pairInfo = await popup.evaluate(() => {
-    const b = [...document.querySelectorAll("#pairs button")];
-    return { count: b.length, lines: document.querySelectorAll("#pairLines line").length, title: b[1] && b[1].title };
+    const b = [...document.querySelectorAll("#pairs button.pair")];
+    const a3 = [...document.querySelectorAll("#pairs button.all3")];
+    return { count: b.length, all3: a3.length, lines: document.querySelectorAll("#pairLines line").length, title: b[1] && b[1].title, title3: a3[1] && a3[1].title };
   });
   console.log("both-buttons:", JSON.stringify(pairInfo));
-  if (pairInfo.count !== 5 || pairInfo.lines !== 10) fail("expected 5 'both' buttons with 2 lines each");
-  await popup.hover("#pairs button:nth-child(2)");
+  if (pairInfo.count !== 5 || pairInfo.all3 !== 4 || pairInfo.lines !== 18)
+    fail("expected 5 'both' and 4 'All 3' buttons with 2 lines each");
+  await popup.hover("#pairs button.all3 >> nth=1");
   await popup.screenshot({ path: path.join(shots, "7-popup-both-hover.png"), clip: { x: 0, y: 0, width: 400, height: 260 } });
   const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
   const before = mp3s().length;
-  await popup.evaluate(() => document.querySelectorAll("#pairs button")[1].click());
+  await popup.evaluate(() => document.querySelectorAll("#pairs button.pair")[1].click());
   let now = mp3s();
   for (let i = 0; i < 240 && now.length < before + 2; i++) {
     await page.waitForTimeout(500);
@@ -368,6 +370,18 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   const durs = now.filter((n) => /^\d{4}-\d\d-\d\d 1\.(25|5)x /.test(n)).map((n) =>
     Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(outDir, n)]).toString()));
   console.log("durations:", durs);
+  // "All 3" over the gap between the 1.25x+1.5x and 1.5x+1.75x "both" buttons.
+  const before3 = mp3s().length;
+  await popup.evaluate(() => document.querySelectorAll("#pairs button.all3")[1].click());
+  now = mp3s();
+  for (let i = 0; i < 240 && now.length < before3 + 3; i++) {
+    await page.waitForTimeout(500);
+    now = mp3s();
+  }
+  const last3 = allJobs().pop();
+  console.log("All 3 ->", now.length - before3, "new MP3s | job:", last3.message);
+  if (now.length !== before3 + 3 || !now.some((n) => /^\d{4}-\d\d-\d\d 1\.75x Test Episode/.test(n)))
+    fail("'All 3' button did not make three MP3s (1.25x, 1.5x, 1.75x)");
 }
 
 // A video page that stays open while the extension updates itself (step 8).
