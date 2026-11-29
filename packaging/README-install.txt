@@ -33,6 +33,11 @@ USING IT
 - Click the toolbar button to choose the speed (1x ... 2.5x, default 1.5x),
   the volume boost (slider, 1x ... 2x, default 1.25x) and quality.
   Your choices are remembered.
+- TWO SPEEDS AT ONCE: above the speed buttons are small "both" buttons,
+  each over the gap between two speeds, with lines to those two. Click
+  one (e.g. between 1.25x and 1.5x) to save the tab's video as two MP3s,
+  one per speed; it is downloaded only once. Handy when you don't know yet
+  how fast the speaker talks: switch files part way through.
 - On rumble.com or youtube.com, MIDDLE-CLICK a playing video, or the
   thumbnail of any video, to save its MP3. This also works on a YouTube
   player embedded in another web site (a news article, a blog). A small window shows progress and closes itself
@@ -44,7 +49,7 @@ USING IT
 - MP4 VIDEO instead of MP3: open the video's page and click the smaller
   "Download MP4 video" button in the toolbar popup, or right-click >
   Podcast MP3 Downloader > "Download MP4 video of this video". Same speed and volume
-  boost; picture up to 720p; saved next to the MP3s as  ... (1.5x).mp4
+  boost; picture up to 720p; saved next to the MP3s as  2026-10-15 1.5x Channel - Title.mp4
 - Other ways: right-click > "Download MP3 of this video", the toolbar
   button's "Download MP3 of this tab", or Alt+Shift+M. On a page that only
   has an embedded player, "Download MP3 of this tab" finds the player; if
@@ -54,7 +59,7 @@ USING IT
   anywhere in it to keep it open.
 - Or paste a link into PodcastMP3.exe directly (no Edge needed).
 - MP3 files go to   C:\Tmp\Audio   (change it in PodcastMP3.exe), named
-  like   2026-10-15 Channel - Title (1.5x).mp3   (the video's publish date;
+  like   2026-10-15 1.5x Channel - Title.mp3   (the video's publish date;
   today's date if the page does not give one).
 - Copy the MP3 files to your phone and play them with any media player.
 

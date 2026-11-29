@@ -139,7 +139,11 @@ static void testFileName() {
              std::string("Some Show - Episode 42- Big News (1.5x)"));
     CHECK_EQ(buildFileName("{channel} - {title}{speedtag}", info, 1.0), std::string("Some Show - Episode 42- Big News"));
     CHECK_EQ(buildFileName(Settings().fileNameTemplate, info, 1.5),
-             std::string("2026-10-15 Some Show - Episode 42- Big News (1.5x)"));
+             std::string("2026-10-15 1.5x Some Show - Episode 42- Big News"));
+    CHECK_EQ(buildFileName(Settings().fileNameTemplate, info, 1.0),
+             std::string("2026-10-15 1x Some Show - Episode 42- Big News"));
+    CHECK_EQ(buildFileName(Settings().fileNameTemplate, info, 1.25),
+             std::string("2026-10-15 1.25x Some Show - Episode 42- Big News"));
     info.uploadDate.clear();
     CHECK(startsWith(buildFileName(Settings().fileNameTemplate, info, 1.5), nowLocalString().substr(0, 10) + " "));
     info.uploadDate = "20261015";
@@ -305,6 +309,16 @@ static void testSettings() {
     old.fileNameTemplate = "{channel} - {title}{speedtag}";
     normalizeSettings(old);
     CHECK_EQ(old.fileNameTemplate, Settings().fileNameTemplate);
+    old.fileNameTemplate = "{date} {channel} - {title}{speedtag}";  // default before 0.1.21
+    normalizeSettings(old);
+    CHECK_EQ(old.fileNameTemplate, std::string("{date} {speed}x {channel} - {title}"));
+    JobStatus two;
+    two.id = "x";
+    two.speed = 1.25;
+    two.speed2 = 1.5;
+    JobStatus back;
+    CHECK(jobStatusFromJson(jobStatusToJson(two), back));
+    CHECK_EQ(back.speed2, 1.5);
 }
 
 // Builds a tiny file with an ID3v2.3 tag and checks the WOAS frame.

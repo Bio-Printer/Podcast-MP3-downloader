@@ -14,7 +14,7 @@ struct Settings {
     double volume = 1.25;              // loudness multiplier (1.0 = unchanged)
     std::string tempoEngine = "rubberband";  // "rubberband" or "atempo"
     // Placeholders: {title} {channel} {date} {speed} {speedtag} {id}
-    std::string fileNameTemplate = "{date} {channel} - {title}{speedtag}";
+    std::string fileNameTemplate = "{date} {speed}x {channel} - {title}";
     int autoCloseSeconds = 30;         // job window closes this long after success (0 = stay open)
 };
 

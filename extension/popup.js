@@ -46,9 +46,66 @@ async function renderSpeeds() {
     });
     box.appendChild(b);
   }
+  renderPairs();
   $("bitrate").value = String(p.bitrateKbps);
   $("volume").value = String(p.volume);
   showVolume(p.volume);
+}
+
+// Small "both" buttons centered over the gap between two neighbouring speed
+// buttons, with a line to each of the two: one download saved as two MP3s
+// (e.g. 1.25x and 1.5x), so the speed can be switched part way through.
+function renderPairs() {
+  const wrap = $("pairs").parentElement;
+  const pairs = $("pairs");
+  const svg = $("pairLines");
+  const speedButtons = [...$("speeds").children];
+  pairs.innerHTML = "";
+  svg.innerHTML = "";
+  if (speedButtons.length < 2) return;
+  const base = wrap.getBoundingClientRect();
+  const ns = "http://www.w3.org/2000/svg";
+  const lineTop = 17; // bottom of the "both" buttons
+  const lineEnd = 28; // just above the speed buttons
+  for (let i = 0; i + 1 < speedButtons.length; i++) {
+    const a = SPEEDS[i], b = SPEEDS[i + 1];
+    const left = speedButtons[i].getBoundingClientRect();
+    const right = speedButtons[i + 1].getBoundingClientRect();
+    const cx = (left.right + right.left) / 2 - base.left;
+    const btn = document.createElement("button");
+    btn.textContent = "both";
+    btn.style.left = cx + "px";
+    btn.title = `Download two MP3s of this tab: ${a}x and ${b}x (downloaded once, saved at both speeds)`;
+    btn.setAttribute("aria-label", `Download MP3s at ${a}x and ${b}x`);
+    btn.className = "pair";
+    pairs.appendChild(btn);
+    // A line (with a small arrow head) from the button to each speed button.
+    const marks = [];
+    for (const [rect, frac] of [[left, 0.72], [right, 0.28]]) {
+      const x2 = rect.left + rect.width * frac - base.left;
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", cx);
+      line.setAttribute("y1", lineTop);
+      line.setAttribute("x2", x2);
+      line.setAttribute("y2", lineEnd - 1);
+      const dx = x2 - cx, dy = lineEnd - lineTop, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+      const head = document.createElementNS(ns, "path");
+      const tipX = x2, tipY = lineEnd, bx = tipX - ux * 4.5, by = tipY - uy * 4.5;
+      head.setAttribute("d", `M${tipX},${tipY} L${bx - uy * 2.6},${by + ux * 2.6} L${bx + uy * 2.6},${by - ux * 2.6} Z`);
+      svg.append(line, head);
+      marks.push(line, head);
+    }
+    const hl = (on) => {
+      for (const m of marks) m.classList.toggle("hl", on);
+      speedButtons[i].classList.toggle("pairhl", on);
+      speedButtons[i + 1].classList.toggle("pairhl", on);
+    };
+    btn.addEventListener("mouseenter", () => hl(true));
+    btn.addEventListener("mouseleave", () => hl(false));
+    btn.addEventListener("focus", () => hl(true));
+    btn.addEventListener("blur", () => hl(false));
+    btn.addEventListener("click", () => sendTab("mp3", [a, b]));
+  }
 }
 
 function showVolume(v) {
@@ -83,6 +140,7 @@ async function showVersions() {
     $("sendTab").disabled = true;
     $("sendTabVideo").disabled = true;
     $("update").disabled = true;
+    for (const b of $("pairs").children) b.disabled = true;
     return false;
   }
   const match = ping.hostVersionFull && myVersion === ping.hostVersionFull;
@@ -113,7 +171,7 @@ function jobLine(j) {
   li.innerHTML =
     `<div class="t" title="${escapeHtml(title)}">${escapeHtml(title)}</div>` +
     (final ? "" : `<div class="bar"><div style="width:${Math.max(2, j.percent || 0)}%"></div></div>`) +
-    `<div class="m ${j.state === "failed" ? "err" : ""}">${escapeHtml(msg)}${j.state === "done" ? "" : " · " + escapeHtml(j.speed) + "x"}` +
+    `<div class="m ${j.state === "failed" ? "err" : ""}">${escapeHtml(msg)}${j.state === "done" ? "" : " · " + escapeHtml(j.speed) + "x" + (j.speed2 ? " + " + escapeHtml(j.speed2) + "x" : "")}` +
     `${j.route ? " · via " + escapeHtml(j.route) : ""}</div>` +
     `<div class="acts"></div>`;
   const acts = li.querySelector(".acts");
@@ -126,7 +184,9 @@ function jobLine(j) {
   };
   if (j.state === "done") add("Show file", () => native({ cmd: "open", jobId: j.id }));
   if (!final) add("Cancel", () => native({ cmd: "cancel", jobId: j.id }).then(refreshJobs));
-  if (j.state === "failed") add("Try again", () => bg({ type: "start", url: j.url, title: j.title, format: j.format }).then(refreshJobs));
+  if (j.state === "failed")
+    add("Try again", () =>
+      bg({ type: "start", url: j.url, title: j.title, format: j.format, speeds: j.speed2 ? [j.speed, j.speed2] : undefined }).then(refreshJobs));
   return li;
 }
 
@@ -143,8 +203,8 @@ async function refreshJobs() {
   refreshTimer = setTimeout(refreshJobs, active ? 1000 : 4000);
 }
 
-async function sendTab(format) {
-  const reply = await bg({ type: "sendTab", format });
+async function sendTab(format, speeds) {
+  const reply = await bg({ type: "sendTab", format, speeds });
   if (!reply.ok) notice(escapeHtml(reply.error || "Could not start"));
   else if (reply.choosing) {
     // The chooser is on the page; get out of its way.

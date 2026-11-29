@@ -49,6 +49,7 @@ std::string jobStatusToJson(const JobStatus& s) {
               {"output", s.output},
               {"error", s.error},
               {"speed", s.speed},
+              {"speed2", s.speed2},
               {"bitrateKbps", s.bitrateKbps},
               {"volume", s.volume},
               {"duration", s.duration},
@@ -74,6 +75,7 @@ bool jobStatusFromJson(const std::string& text, JobStatus& s) {
     s.output = j.value("output", "");
     s.error = j.value("error", "");
     s.speed = j.value("speed", 1.5);
+    s.speed2 = j.value("speed2", 0.0);
     s.bitrateKbps = j.value("bitrateKbps", 192);
     s.volume = j.value("volume", 1.0);
     s.duration = j.value("duration", 0.0);
@@ -145,6 +147,7 @@ JobRunner::JobRunner(JobRequest req, UpdateFn onUpdate, LogFn onLog)
     status_.id = req_.id;
     status_.url = req_.url;
     status_.speed = req_.speed;
+    status_.speed2 = req_.video() ? 0 : req_.speed2;
     status_.bitrateKbps = req_.bitrateKbps;
     status_.volume = req_.volume;
     status_.version = PMP3_VERSION_FULL;
@@ -283,7 +286,7 @@ JobStatus JobRunner::run() {
     double tRead = 0, tDownload = 0, tConvert = 0;
     status_.started = nowLocalString();
     log(std::string(PMP3_PRODUCT_NAME " v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME " - job " + req_.id);
-    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  output " + req_.outputDir);
+    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x" + (req_.speed2 > 0 ? " and " + formatSpeed(req_.speed2) + "x" : std::string()) + "  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  output " + req_.outputDir);
 
     // Lets the browser extension cancel us by creating <id>.cancel.
     std::atomic<bool> watching{true};
@@ -610,18 +613,19 @@ JobStatus JobRunner::run() {
         }
     }
 
-    // ---- 3. Convert to MP3 (or MP4) -----------------------------------
+    // ---- 3. Convert to MP3 (or MP4), once per speed ------------------
+    // A two-speed job converts the same download twice (e.g. 1.25x and 1.5x).
     const std::string kind = req_.video() ? "MP4" : "MP3";
+    std::vector<double> speeds = {req_.speed};
+    if (!req_.video() && req_.speed2 > 0 && std::fabs(req_.speed2 - req_.speed) > 0.001) {
+        speeds.push_back(req_.speed2);
+        std::sort(speeds.begin(), speeds.end());
+    }
     status_.state = JobState::Converting;
     status_.percent = 70;
-    status_.message = "Converting to " + kind + " at " + formatSpeed(req_.speed) + "x...";
+    status_.message = "Converting to " + kind + " at " + formatSpeed(speeds[0]) + "x...";
     update();
 
-    fs::path metaFile = tmp / "tags.txt";
-    {
-        std::ofstream mf(metaFile, std::ios::binary | std::ios::trunc);
-        mf << buildFfmetadata(buildTags(info, req_.speed, req_.volume));
-    }
     fs::path outTmp = tmp / (req_.video() ? "out.mp4" : "out.mp3");
     bool sourceIsH264 = false;
     if (info.duration <= 0 || req_.video()) {
@@ -638,108 +642,139 @@ JobStatus JobRunner::run() {
             return status_;
         }
     }
-    const double outDuration = info.duration > 0 ? info.duration / req_.speed : 0;
 
-    auto convert = [&](const std::string& engine, bool withCover) {
-        std::vector<std::string> a = {ffmpeg, "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-                                      "-i", pathToUtf8(media), "-f", "ffmetadata", "-i", pathToUtf8(metaFile)};
-        if (withCover) {
-            a.push_back("-i");
-            a.push_back(coverSrc);
-        }
-        if (req_.video()) a.insert(a.end(), {"-map", "0:v:0"});
-        a.insert(a.end(), {"-map", "0:a:0"});
-        if (withCover) a.insert(a.end(), {"-map", "2:v:0"});
-        a.insert(a.end(), {"-map_metadata", "1", "-map_chapters", "-1"});
-        std::string filter = audioFilter(req_.speed, engine, req_.volume);
-        if (!filter.empty()) a.insert(a.end(), {"-af", filter});
-        if (req_.video()) {
-            // The picture is sped up together with the sound. At 1x an H.264
-            // picture is kept as it is (fast, no quality loss).
-            std::string vf = videoFilter(req_.speed);
-            if (vf.empty() && sourceIsH264) {
-                a.insert(a.end(), {"-c:v", "copy"});
-            } else {
-                if (!vf.empty()) a.insert(a.end(), {"-vf", vf});
-                a.insert(a.end(), {"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-                                   "-fpsmax", "60"});
-            }
-            a.insert(a.end(), {"-c:a", "aac", "-b:a", std::to_string(req_.bitrateKbps) + "k", "-ac", "2",
-                               "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", pathToUtf8(outTmp)});
-        } else {
-        a.insert(a.end(), {"-c:a", "libmp3lame", "-b:a", std::to_string(req_.bitrateKbps) + "k", "-ar", "44100",
-                           "-ac", "2"});
-        if (withCover)
-            a.insert(a.end(), {"-c:v", "mjpeg", "-q:v", "3", "-vf",
-                               "scale='min(800,iw)':-2:flags=lanczos,format=yuvj420p", "-disposition:v:0",
-                               "attached_pic", "-metadata:s:v:0", "title=Album cover", "-metadata:s:v:0",
-                               "comment=Cover (front)"});
-        a.insert(a.end(), {"-id3v2_version", "3", "-write_id3v1", "1", "-progress", "pipe:1", "-nostats",
-                           pathToUtf8(outTmp)});
-        }
-        return runStep(
-            a,
-            [&](const std::string& l) {
-                double t = parseFfmpegOutTime(l);
-                if (t < 0) return;
-                if (outDuration > 0) status_.percent = 70 + std::min(1.0, t / outDuration) * 29;
-                status_.message = "Converting to " + kind + " at " + formatSpeed(req_.speed) + "x: " + formatDuration(t) +
-                                  (outDuration > 0 ? " of " + formatDuration(outDuration) : std::string());
-                auto now = std::chrono::steady_clock::now();
-                if (now - lastWrite > std::chrono::milliseconds(300)) {
-                    lastWrite = now;
-                    update();
-                }
-            },
-            errText, code);
-    };
-
-    const auto tc = std::chrono::steady_clock::now();
-    std::string engine = req_.tempoEngine;
-    bool withCover = !coverSrc.empty() && !req_.video();  // (a video has its own picture)
-    ok = convert(engine, withCover);
-    if (!ok && !cancelled_ && engine == "rubberband" && errText.find("ubberband") != std::string::npos) {
-        log("rubberband filter not available, retrying with atempo");
-        engine = "atempo";
-        ok = convert(engine, withCover);
-    }
-    if (!ok && !cancelled_ && withCover) {
-        log("Conversion with cover art failed, retrying without cover art");
-        withCover = false;
-        ok = convert(engine, withCover);
-    }
-    tConvert = secondsSince(tc);
-    if (!ok) {
-        fail(kind + " conversion failed. " + lastErrorLine(errText));
-        return status_;
-    }
-
-    std::string id3err;
-    if (!req_.video() &&
-        !addId3Extras(outTmp, info.webpageUrl, buildTags(info, req_.speed, req_.volume).comment, id3err))
-        log("Note: could not add source URL / comment frames: " + id3err);
-
-    // ---- 4. Move into place -----------------------------------------
     fs::path outDir = toPath(req_.outputDir.empty() ? pathToUtf8(defaultOutputDir()) : req_.outputDir);
     fs::create_directories(outDir, ec);
     if (ec) {
         fail("Cannot create the output folder " + pathToUtf8(outDir) + ": " + ec.message());
         return status_;
     }
-    fs::path finalPath = uniquePath(outDir / toPath(buildFileName(req_.fileNameTemplate, info, req_.speed) + "." + req_.format));
-    std::string mverr;
-    if (!moveFile(outTmp, finalPath, mverr)) {
-        fail("Cannot save " + pathToUtf8(finalPath) + ": " + mverr);
-        return status_;
+
+    std::string engine = req_.tempoEngine;
+    bool withCover = !coverSrc.empty() && !req_.video();  // (a video has its own picture)
+    const auto tc = std::chrono::steady_clock::now();
+    std::vector<std::string> savedParts;
+    std::vector<fs::path> savedFiles;
+    for (size_t si = 0; si < speeds.size(); ++si) {
+        const double sp = speeds[si];
+        const double pBase = 70 + 29.0 * (double)si / (double)speeds.size();
+        const double pSpan = 29.0 / (double)speeds.size();
+        status_.percent = pBase;
+        update();
+        fs::path metaFile = tmp / "tags.txt";
+        {
+            std::ofstream mf(metaFile, std::ios::binary | std::ios::trunc);
+            mf << buildFfmetadata(buildTags(info, sp, req_.volume));
+        }
+        const double outDuration = info.duration > 0 ? info.duration / sp : 0;
+
+        auto convert = [&](const std::string& eng, bool cover) {
+            std::vector<std::string> a = {ffmpeg, "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+                                          "-i", pathToUtf8(media), "-f", "ffmetadata", "-i", pathToUtf8(metaFile)};
+            if (cover) {
+                a.push_back("-i");
+                a.push_back(coverSrc);
+            }
+            if (req_.video()) a.insert(a.end(), {"-map", "0:v:0"});
+            a.insert(a.end(), {"-map", "0:a:0"});
+            if (cover) a.insert(a.end(), {"-map", "2:v:0"});
+            a.insert(a.end(), {"-map_metadata", "1", "-map_chapters", "-1"});
+            std::string filter = audioFilter(sp, eng, req_.volume);
+            if (!filter.empty()) a.insert(a.end(), {"-af", filter});
+            if (req_.video()) {
+                // The picture is sped up together with the sound. At 1x an H.264
+                // picture is kept as it is (fast, no quality loss).
+                std::string vf = videoFilter(sp);
+                if (vf.empty() && sourceIsH264) {
+                    a.insert(a.end(), {"-c:v", "copy"});
+                } else {
+                    if (!vf.empty()) a.insert(a.end(), {"-vf", vf});
+                    a.insert(a.end(), {"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                                       "-fpsmax", "60"});
+                }
+                a.insert(a.end(), {"-c:a", "aac", "-b:a", std::to_string(req_.bitrateKbps) + "k", "-ac", "2",
+                                   "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", pathToUtf8(outTmp)});
+            } else {
+                a.insert(a.end(), {"-c:a", "libmp3lame", "-b:a", std::to_string(req_.bitrateKbps) + "k", "-ar",
+                                   "44100", "-ac", "2"});
+                if (cover)
+                    a.insert(a.end(), {"-c:v", "mjpeg", "-q:v", "3", "-vf",
+                                       "scale='min(800,iw)':-2:flags=lanczos,format=yuvj420p", "-disposition:v:0",
+                                       "attached_pic", "-metadata:s:v:0", "title=Album cover", "-metadata:s:v:0",
+                                       "comment=Cover (front)"});
+                a.insert(a.end(), {"-id3v2_version", "3", "-write_id3v1", "1", "-progress", "pipe:1", "-nostats",
+                                   pathToUtf8(outTmp)});
+            }
+            return runStep(
+                a,
+                [&](const std::string& l) {
+                    double t = parseFfmpegOutTime(l);
+                    if (t < 0) return;
+                    if (outDuration > 0) status_.percent = pBase + std::min(1.0, t / outDuration) * pSpan;
+                    status_.message = "Converting to " + kind + " at " + formatSpeed(sp) + "x" +
+                                      (speeds.size() > 1 ? " (" + std::to_string(si + 1) + " of " +
+                                                               std::to_string(speeds.size()) + ")"
+                                                         : std::string()) +
+                                      ": " + formatDuration(t) +
+                                      (outDuration > 0 ? " of " + formatDuration(outDuration) : std::string());
+                    auto now = std::chrono::steady_clock::now();
+                    if (now - lastWrite > std::chrono::milliseconds(300)) {
+                        lastWrite = now;
+                        update();
+                    }
+                },
+                errText, code);
+        };
+
+        ok = convert(engine, withCover);
+        if (!ok && !cancelled_ && engine == "rubberband" && errText.find("ubberband") != std::string::npos) {
+            log("rubberband filter not available, retrying with atempo");
+            engine = "atempo";
+            ok = convert(engine, withCover);
+        }
+        if (!ok && !cancelled_ && withCover) {
+            log("Conversion with cover art failed, retrying without cover art");
+            withCover = false;
+            ok = convert(engine, withCover);
+        }
+        if (!ok) {
+            fail(kind + " conversion failed" + (speeds.size() > 1 ? " at " + formatSpeed(sp) + "x" : std::string()) +
+                 ". " + lastErrorLine(errText));
+            return status_;
+        }
+
+        std::string id3err;
+        if (!req_.video() &&
+            !addId3Extras(outTmp, info.webpageUrl, buildTags(info, sp, req_.volume).comment, id3err))
+            log("Note: could not add source URL / comment frames: " + id3err);
+
+        // ---- 4. Move into place -------------------------------------
+        fs::path finalPath =
+            uniquePath(outDir / toPath(buildFileName(req_.fileNameTemplate, info, sp) + "." + req_.format));
+        std::string mverr;
+        if (!moveFile(outTmp, finalPath, mverr)) {
+            fail("Cannot save " + pathToUtf8(finalPath) + ": " + mverr);
+            return status_;
+        }
+        log("Saved " + pathToUtf8(finalPath));
+        savedFiles.push_back(finalPath);
+        savedParts.push_back(outDuration > 0 ? formatDuration(outDuration) + " at " + formatSpeed(sp) + "x"
+                                             : formatSpeed(sp) + "x");
     }
+    tConvert = secondsSince(tc);
 
     status_.state = JobState::Done;
     status_.percent = 100;
-    status_.output = pathToUtf8(finalPath);
-    auto size = fs::file_size(finalPath, ec);
-    status_.message = "Saved " + formatBytes((double)size) +
-                      (outDuration > 0 ? ", " + formatDuration(outDuration) + " at " + formatSpeed(req_.speed) + "x"
-                                       : std::string());
+    status_.output = pathToUtf8(savedFiles.front());
+    if (savedFiles.size() == 1) {
+        auto size = fs::file_size(savedFiles.front(), ec);
+        status_.message = "Saved " + formatBytes((double)size) +
+                          (info.duration > 0 ? ", " + savedParts.front() : std::string());
+    } else {
+        std::string parts;
+        for (const auto& p : savedParts) parts += (parts.empty() ? "" : " and ") + p;
+        status_.message = "Saved " + std::to_string(savedFiles.size()) + " MP3s: " + parts;
+    }
     status_.finished = nowLocalString();
     {
         double mediaBytes = (double)fs::file_size(media, ec);
@@ -751,7 +786,6 @@ JobStatus JobRunner::run() {
             " | reading page: " + (direct ? std::string("done by Edge") : fmtSeconds(tRead)) +
             " | download: " + dl + " | conversion: " + fmtSeconds(tConvert));
     }
-    log("Saved " + status_.output);
     update();
     return status_;
 }

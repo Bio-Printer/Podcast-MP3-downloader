@@ -337,6 +337,39 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   if (n !== before + 1 || last.format !== "mp4") fail("right-click MP4 menu did not make an MP4");
 }
 
+// 6f. A "both" button over the gap between 1.25x and 1.5x: one download,
+// two MP3s, named with the speed after the date.
+{
+  await page.goto(`${base}/v6test-episode-7.html`);
+  await page.bringToFront();
+  await popup.reload();
+  await popup.waitForTimeout(1500);
+  const pairInfo = await popup.evaluate(() => {
+    const b = [...document.querySelectorAll("#pairs button")];
+    return { count: b.length, lines: document.querySelectorAll("#pairLines line").length, title: b[1] && b[1].title };
+  });
+  console.log("both-buttons:", JSON.stringify(pairInfo));
+  if (pairInfo.count !== 5 || pairInfo.lines !== 10) fail("expected 5 'both' buttons with 2 lines each");
+  await popup.hover("#pairs button:nth-child(2)");
+  await popup.screenshot({ path: path.join(shots, "7-popup-both-hover.png"), clip: { x: 0, y: 0, width: 400, height: 260 } });
+  const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
+  const before = mp3s().length;
+  await popup.evaluate(() => document.querySelectorAll("#pairs button")[1].click());
+  let now = mp3s();
+  for (let i = 0; i < 240 && now.length < before + 2; i++) {
+    await page.waitForTimeout(500);
+    now = mp3s();
+  }
+  const fresh = now.slice().sort().filter((n) => / 1\.25x | 1\.5x /.test(n));
+  const last = allJobs().pop();
+  console.log("both 1.25x + 1.5x ->", now.length - before, "new MP3s:", fresh, "| job:", last.message);
+  if (now.length !== before + 2 || !now.some((n) => /^\d{4}-\d\d-\d\d 1\.25x /.test(n)) || !now.some((n) => /^\d{4}-\d\d-\d\d 1\.5x /.test(n)))
+    fail("'both' button did not make a 1.25x and a 1.5x MP3");
+  const durs = now.filter((n) => /^\d{4}-\d\d-\d\d 1\.(25|5)x /.test(n)).map((n) =>
+    Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(outDir, n)]).toString()));
+  console.log("durations:", durs);
+}
+
 // A video page that stays open while the extension updates itself (step 8).
 await page.goto(`${base}/v6test-episode-7.html`);
 

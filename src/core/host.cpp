@@ -8,6 +8,7 @@
 #include "version.h"
 #include "updater.h"
 
+#include <cmath>
 #include <cstdio>
 #include <iostream>
 
@@ -135,7 +136,7 @@ std::string extensionVersionOnDisk() {
 // ---- launching ---------------------------------------------------------
 
 bool launchJobProcess(const std::string& jobId, const std::string& url, double speed, int bitrate, double volume,
-                      const std::string& format, std::string& err) {
+                      const std::string& format, std::string& err, double speed2) {
     fs::path dir = executableDir();
     std::error_code ec;
     std::vector<std::string> args;
@@ -144,6 +145,7 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
     if (fs::exists(gui, ec)) {
         args = {pathToUtf8(gui), "--job", jobId, "--url", url, "--speed", formatSpeed(speed), "--bitrate",
                 std::to_string(bitrate), "--volume", formatSpeed(volume), "--format", format};
+        if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
         return spawnDetached(args, err, false);
     }
     fs::path host = dir / L"podcastmp3-host.exe";
@@ -152,6 +154,7 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
 #endif
     args = {pathToUtf8(host), "run-job", "--job", jobId, "--url", url, "--speed", formatSpeed(speed), "--bitrate",
             std::to_string(bitrate), "--volume", formatSpeed(volume), "--format", format};
+    if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
     return spawnDetached(args, err, true);
 }
 
@@ -354,6 +357,13 @@ std::string handleHostRequest(const std::string& requestJson) {
                 st.bitrateKbps = check.bitrateKbps;
                 st.volume = check.volume;
                 st.format = normalizeFormat(req.value("format", "mp3"));
+                // Two-speed MP3 job: a second speed (one download, two MP3 files).
+                if (st.format == "mp3" && req.contains("speed2") && req["speed2"].is_number()) {
+                    Settings two = check;
+                    two.speed = req["speed2"].get<double>();
+                    normalizeSettings(two);
+                    if (std::fabs(two.speed - st.speed) > 0.001) st.speed2 = two.speed;
+                }
                 st.state = JobState::Queued;
                 st.message = "Starting...";
                 st.title = req.value("title", "");
@@ -373,7 +383,7 @@ std::string handleHostRequest(const std::string& requestJson) {
                 if (req.contains("userAgent") && req["userAgent"].is_string())
                     writeTextFileAtomic(jobUserAgentFile(st.id), req["userAgent"].get<std::string>());
                 std::string err;
-                if (launchJobProcess(st.id, url, check.speed, check.bitrateKbps, check.volume, st.format, err)) {
+                if (launchJobProcess(st.id, url, check.speed, check.bitrateKbps, check.volume, st.format, err, st.speed2)) {
                     reply["ok"] = true;
                     reply["jobId"] = st.id;
                     reply["job"] = jobToJson(st);

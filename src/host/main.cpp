@@ -1,6 +1,6 @@
 // podcastmp3-host: command line tool and Edge native-messaging helper.
 //
-//   podcastmp3-host download <url> [--speed 1.5] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]
+//   podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]
 //   podcastmp3-host info <url>
 //   podcastmp3-host register | unregister
 //   podcastmp3-host --version
@@ -51,7 +51,7 @@ static void usage() {
     out(std::string(PMP3_PRODUCT_NAME " helper v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME +
         "\n\n"
         "Usage:\n"
-        "  podcastmp3-host download <url> [--speed 1.5] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]\n"
+        "  podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]\n"
         "  podcastmp3-host info <url>          show what would be downloaded\n"
         "  podcastmp3-host register            connect the helper to Edge/Chrome\n"
         "  podcastmp3-host unregister\n"
@@ -61,7 +61,7 @@ static void usage() {
 
 struct Options {
     std::string url, out, engine, jobId, format;
-    double speed = 0;
+    double speed = 0, speed2 = 0;
     int bitrate = 0;
     double volume = 0;
 };
@@ -76,6 +76,8 @@ static bool parseOptions(const std::vector<std::string>& a, size_t start, Option
         std::string v;
         if (a[i] == "--speed" && next(v))
             o.speed = std::atof(v.c_str());
+        else if (a[i] == "--speed2" && next(v))
+            o.speed2 = std::atof(v.c_str());
         else if (a[i] == "--bitrate" && next(v))
             o.bitrate = std::atoi(v.c_str());
         else if (a[i] == "--volume" && next(v))
@@ -111,6 +113,12 @@ static JobRequest makeRequest(const Options& o) {
     JobRequest r = requestFromSettings(s, o.url);
     if (!o.jobId.empty()) r.id = o.jobId;
     if (!o.format.empty()) r.format = normalizeFormat(o.format);
+    if (o.speed2 > 0) {
+        Settings two = s;
+        two.speed = o.speed2;
+        normalizeSettings(two);
+        if (two.speed != s.speed) r.speed2 = two.speed;
+    }
     return r;
 }
 
@@ -131,7 +139,7 @@ static int cmdDownload(const Options& o, bool quiet) {
     if (!quiet) {
         out("\n");
         if (st.state == JobState::Done)
-            out("Saved: " + st.output + "\n");
+            out("Saved: " + st.output + (st.speed2 > 0 ? " (" + st.message + ")" : std::string()) + "\n");
         else
             out("Failed: " + st.error + "\n");
     }

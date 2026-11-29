@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.21
+
+- File names now show the speed right after the date, also at 1x:
+  "2025-12-24 1.25x Channel - Title.mp3" (was "... Title (1.25x).mp3").
+  Applies to MP3 and MP4. A saved name pattern that was the old default
+  moves to the new one.
+- Small "both" buttons above the speed buttons, one over each gap, with a
+  line to each of the two speeds it stands for. Clicking one saves the tab's
+  video as two MP3s (e.g. 1.25x and 1.5x) from a single download, so you can
+  switch speed part way through a podcast. Hovering one highlights its two
+  speeds. Also works with the video chooser on pages with several videos.
+- The popup shows such jobs as "1.25x + 1.5x"; the notification says
+  "2 MP3s ready". Command line: --speed 1.25 --speed2 1.5
+
 ## 0.1.20
 
 - One-click "Update" button at the top right of the popup (and "Update" in

@@ -195,11 +195,14 @@ async function rumbleInfo(url) {
 }
 
 // format: "mp3" (audio, the normal case) or "mp4" (video with the same speed
-// and volume changes).
-async function startJob(url, title, format) {
+// and volume changes). speeds: optional [a, b] for one download saved as two
+// MP3s (the popup's "both" buttons); otherwise the chosen speed.
+async function startJob(url, title, format, speeds) {
   const p = await prefs();
   format = format === "mp4" ? "mp4" : "mp3";
-  const msg = { cmd: "start", url, title, speed: p.speed, bitrateKbps: p.bitrateKbps, volume: p.volume, format };
+  const two = format === "mp3" && Array.isArray(speeds) && speeds.length === 2 ? speeds.map(Number) : null;
+  const msg = { cmd: "start", url, title, speed: two ? two[0] : p.speed, bitrateKbps: p.bitrateKbps, volume: p.volume, format };
+  if (two) msg.speed2 = two[1];
   const site = PMP3Sites.siteForUrl(url);
   if (site && site.cookieDomain) {
     msg.cookies = await siteCookies(site.cookieDomain);
@@ -217,12 +220,12 @@ async function startJob(url, title, format) {
     reply.error =
       "The Podcast MP3 helper program is not connected. Run PodcastMP3.exe once from its folder, then try again.";
   }
-  return { ...reply, speed: p.speed, format };
+  return { ...reply, speed: two ? two.join("x and ") : p.speed, format, speeds: two };
 }
 
 // "MP3 download started at 1.5x" / "MP4 video download started at 1.5x"
 function startedText(reply) {
-  return `${reply.format === "mp4" ? "MP4 video" : "MP3"} download started at ${reply.speed}x`;
+  return `${reply.format === "mp4" ? "MP4 video" : reply.speeds ? "Two MP3s" : "MP3"} download started at ${reply.speed}x`;
 }
 
 function schedulePoll(ms) {
@@ -248,7 +251,7 @@ async function poll() {
 
 function notifyFinished(j) {
   const ok = j.state === "done";
-  const kind = j.format === "mp4" ? "MP4 video" : "MP3";
+  const kind = j.format === "mp4" ? "MP4 video" : j.speed2 ? "2 MP3s" : "MP3";
   chrome.notifications.create("job:" + j.id, {
     type: "basic",
     iconUrl: "icons/icon128.png",
@@ -271,7 +274,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     switch (msg && msg.type) {
       case "start":
-        sendResponse(await startJob(msg.url, msg.title || "", msg.format));
+        sendResponse(await startJob(msg.url, msg.title || "", msg.format, msg.speeds));
         break;
       case "ping": {
         const ping = await native({ cmd: "ping", full: !!msg.full });
@@ -289,7 +292,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case "sendTab": {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        sendResponse(await sendTab(tab, msg.format));
+        sendResponse(await sendTab(tab, msg.format, msg.speeds));
         break;
       }
       case "native":
@@ -447,8 +450,9 @@ async function dropPostsWithoutVideo(tabId, videos) {
 // Shown in the page when it has several videos: a drop-down sorted by size
 // (largest first); the selected player is outlined so it is clear which is
 // which. Runs inside the page, so it must not use anything from this file.
-function showVideoChooser(videos, speed, format) {
-  const kind = format === "mp4" ? "MP4 video" : "MP3";
+function showVideoChooser(videos, speed, format, speeds) {
+  const kind = format === "mp4" ? "MP4 video" : speeds ? "two MP3s" : "MP3";
+  if (speeds) speed = speeds.join("x and ");
   const old = document.getElementById("pmp3-chooser");
   if (old) old.remove();
   const frames = document.querySelectorAll("iframe, embed, object");
@@ -541,9 +545,9 @@ function showVideoChooser(videos, speed, format) {
     root.querySelector(".r").remove();
     list.style.pointerEvents = "none";
     root.querySelector(".s").textContent = "Sending to Podcast MP3...";
-    chrome.runtime.sendMessage({ type: "start", url: v.url, title: v.title, format }, (reply) => {
+    chrome.runtime.sendMessage({ type: "start", url: v.url, title: v.title, format, speeds }, (reply) => {
       root.querySelector(".s").textContent =
-        reply && reply.ok ? `${kind} download started at ${reply.speed}x: ${v.title || v.url}` : "Could not start: " + ((reply && reply.error) || "no answer");
+        reply && reply.ok ? `${kind[0].toUpperCase() + kind.slice(1)} download started at ${reply.speed}x: ${v.title || v.url}` : "Could not start: " + ((reply && reply.error) || "no answer");
       setTimeout(close, reply && reply.ok ? 3000 : 9000);
     });
   }
@@ -554,17 +558,17 @@ function showVideoChooser(videos, speed, format) {
   select(0);
 }
 
-async function sendTab(tab, format) {
+async function sendTab(tab, format, speeds) {
   if (!tab) return { ok: false, error: "No tab" };
   const found = await resolveTabVideo(tab);
   if (!found) return { ok: false, error: "This tab does not show a web page with a video." };
   if (found.choices) {
     const p = await prefs();
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: showVideoChooser, args: [found.choices, p.speed, format === "mp4" ? "mp4" : "mp3"] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: showVideoChooser, args: [found.choices, p.speed, format === "mp4" ? "mp4" : "mp3", format === "mp4" ? null : speeds || null] });
     return { ok: true, choosing: true, count: found.choices.length };
   }
   const { url, title } = found;
-  const reply = await startJob(url, title, format);
+  const reply = await startJob(url, title, format, speeds);
   const text = reply.ok ? [startedText(reply), title] : ["Podcast MP3 could not start", reply.error];
   chrome.tabs.sendMessage(tab.id, { type: "toast", text, kind: reply.ok ? "" : "error" }).catch(() => {});
   return reply;

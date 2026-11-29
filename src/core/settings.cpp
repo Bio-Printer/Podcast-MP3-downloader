@@ -91,7 +91,9 @@ void normalizeSettings(Settings& s) {
     if (!(s.volume >= kVolumeMin && s.volume <= kVolumeMax)) s.volume = 1.25;
     s.volume = std::round(s.volume * 100.0) / 100.0;
     if (s.tempoEngine != "rubberband" && s.tempoEngine != "atempo") s.tempoEngine = "rubberband";
-    if (trim(s.fileNameTemplate).empty() || s.fileNameTemplate == "{channel} - {title}{speedtag}")
+    // Older default names (speed at the end) move to the current default.
+    if (trim(s.fileNameTemplate).empty() || s.fileNameTemplate == "{channel} - {title}{speedtag}" ||
+        s.fileNameTemplate == "{date} {channel} - {title}{speedtag}")
         s.fileNameTemplate = Settings().fileNameTemplate;
     // 8 was the default before 0.1.5; treat it as "use the current default".
     if (s.autoCloseSeconds < 0 || s.autoCloseSeconds > 3600 || s.autoCloseSeconds == 8)

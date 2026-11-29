@@ -684,6 +684,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         g.request.id = jobId;
         g.request.source = "extension";
         g.request.format = normalizeFormat(argValue(args, "--format"));
+        std::string speed2 = argValue(args, "--speed2");
+        if (!speed2.empty()) {
+            Settings two = s;
+            two.speed = std::atof(speed2.c_str());
+            normalizeSettings(two);
+            if (std::fabs(two.speed - s.speed) > 0.001) g.request.speed2 = two.speed;
+        }
     }
 
     WNDCLASSEXW wc{};
