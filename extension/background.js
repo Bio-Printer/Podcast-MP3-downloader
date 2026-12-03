@@ -5,7 +5,7 @@ importScripts("sites.js");
 
 const HOST = "com.bioprinter.podcastmp3";
 const NOTIFY_SECONDS = 30; // how long the "MP3 ready" notification stays on screen
-const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25 };
+const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0 };
 const MANIFEST = chrome.runtime.getManifest();
 const MY_VERSION = MANIFEST.version_name || MANIFEST.version;
 
@@ -27,7 +27,65 @@ function native(msg) {
 
 async function prefs() {
   const p = await chrome.storage.local.get(DEFAULTS);
-  return { speed: Number(p.speed) || 1.5, bitrateKbps: Number(p.bitrateKbps) || 192, volume: Number(p.volume) || 1.25 };
+  return {
+    speed: Number(p.speed) || 1.5,
+    bitrateKbps: Number(p.bitrateKbps) || 192,
+    volume: Number(p.volume) || 1.25,
+    balance: Number(p.balance) || 0,
+  };
+}
+
+// ---- starts that must not get lost ------------------------------------------
+// Every start is written down (chrome.storage.local) the moment the click
+// arrives, before anything else happens, and crossed off once the helper has
+// the job. If Edge is closed in between, the next time the extension starts
+// it sends what is still written down. The job id is chosen here, so the
+// helper can tell a repeat from a new job and never starts one twice.
+const BOOT = Date.now();
+const PENDING_KEY = "pendingStarts";
+const PENDING_MAX_AGE = 24 * 3600 * 1000;
+
+function newJobId() {
+  const d = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}-${hex}`;
+}
+
+// One pending start changes at a time, so two clicks cannot overwrite each other.
+let pendingChain = Promise.resolve();
+function changePending(fn) {
+  pendingChain = pendingChain.then(async () => {
+    const { [PENDING_KEY]: list = {} } = await chrome.storage.local.get(PENDING_KEY);
+    fn(list);
+    await chrome.storage.local.set({ [PENDING_KEY]: list });
+  }).catch(() => {});
+  return pendingChain;
+}
+const savePending = (id, entry) => changePending((list) => { list[id] = { ...(list[id] || {}), ...entry }; });
+const dropPending = (id) => changePending((list) => { delete list[id]; });
+
+// Sends the starts that a closed Edge interrupted (only those written down
+// before this background page started, so none that is running right now).
+async function resumePending() {
+  const { [PENDING_KEY]: list = {} } = await chrome.storage.local.get(PENDING_KEY);
+  for (const [id, e] of Object.entries(list)) {
+    if (!e || !(e.created < BOOT)) continue;
+    if (Date.now() - e.created > PENDING_MAX_AGE || !e.url) {
+      await dropPending(id);
+      continue;
+    }
+    const reply = await startJob(e.url, e.title || "", e.format, e.speeds, id);
+    if (reply.ok && !reply.already) {
+      chrome.notifications.create("resumed:" + id, {
+        type: "basic",
+        iconUrl: "icons/icon128.png",
+        title: "Download started after all",
+        message: (e.title || e.url) + "\nEdge was closed before it could start; it has started now.",
+        priority: 0,
+      });
+    }
+  }
 }
 
 // ---- version check / self reload -------------------------------------------
@@ -198,11 +256,16 @@ async function rumbleInfo(url) {
 // and volume changes). speeds: optional [a, b] or [a, b, c] for one download
 // saved as two or three MP3s (the popup's "both" / "All 3" buttons);
 // otherwise the chosen speed.
-async function startJob(url, title, format, speeds) {
-  const p = await prefs();
+async function startJob(url, title, format, speeds, jobId) {
+  jobId = jobId || newJobId();
   format = format === "mp4" ? "mp4" : "mp3";
   const two = format === "mp3" && Array.isArray(speeds) && speeds.length >= 2 ? speeds.slice(0, 3).map(Number) : null;
-  const msg = { cmd: "start", url, title, speed: two ? two[0] : p.speed, bitrateKbps: p.bitrateKbps, volume: p.volume, format };
+  await savePending(jobId, { url, title, format, speeds: two, created: Date.now() });
+  const p = await prefs();
+  const msg = {
+    cmd: "start", jobId, url, title, speed: two ? two[0] : p.speed, bitrateKbps: p.bitrateKbps,
+    volume: p.volume, balance: p.balance, format,
+  };
   if (two) msg.speed2 = two[1];
   if (two && two[2]) msg.speed3 = two[2];
   const site = PMP3Sites.siteForUrl(url);
@@ -215,6 +278,8 @@ async function startJob(url, title, format, speeds) {
     if (info) msg.rumbleInfo = info;
   }
   const reply = await native(msg);
+  // The helper has it (or said why not): nothing left to resend.
+  await dropPending(jobId);
   if (reply.ok) {
     known[reply.jobId] = "queued";
     schedulePoll(1000);
@@ -567,7 +632,16 @@ function showVideoChooser(videos, speed, format, speeds) {
 
 async function sendTab(tab, format, speeds) {
   if (!tab) return { ok: false, error: "No tab" };
+  // Written down first: if the tab or Edge is closed while the page is still
+  // being looked at, the page address is sent the next time Edge starts.
+  const jobId = newJobId();
+  const early = /^https?:/i.test(tab.url || "")
+    ? savePending(jobId, { url: PMP3Sites.isVideoUrl(tab.url) ? PMP3Sites.cleanUrl(tab.url) : tab.url, title: tab.title || "",
+        format, speeds: Array.isArray(speeds) ? speeds : null, created: Date.now() })
+    : null;
   const found = await resolveTabVideo(tab);
+  if (early) await early;
+  if (!found || found.choices) await dropPending(jobId); // nothing to start yet (or the chooser decides)
   if (!found) return { ok: false, error: "This tab does not show a web page with a video." };
   if (found.choices) {
     const p = await prefs();
@@ -575,7 +649,7 @@ async function sendTab(tab, format, speeds) {
     return { ok: true, choosing: true, count: found.choices.length };
   }
   const { url, title } = found;
-  const reply = await startJob(url, title, format, speeds);
+  const reply = await startJob(url, title, format, speeds, jobId);
   const text = reply.ok ? [startedText(reply), title] : ["Podcast MP3 could not start", reply.error];
   chrome.tabs.sendMessage(tab.id, { type: "toast", text, kind: reply.ok ? "" : "error" }).catch(() => {});
   return reply;
@@ -691,6 +765,9 @@ chrome.runtime.onStartup.addListener(() => {
   chrome.alarms.create("versionCheck", { periodInMinutes: 5 });
   checkVersion();
 });
+
+// Each time the background page starts (Edge started, or it woke up).
+resumePending();
 
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "versionCheck") checkVersion();

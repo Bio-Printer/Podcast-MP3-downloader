@@ -31,8 +31,12 @@ FIRST INSTALL (once)
 USING IT
 --------
 - Click the toolbar button to choose the speed (1x ... 2.5x, default 1.5x),
-  the volume boost (slider, 1x ... 2x, default 1.25x) and quality.
-  Your choices are remembered.
+  the volume boost (slider, 1x ... 2x, default 1.25x), the left / right
+  balance (slider: make the left or right side up to 4x louder; "Even"
+  sets it back) and quality. Your choices are remembered.
+- After clicking "Download MP3 of this tab", wait for "Started - you can
+  close this tab or window now" (a split second). Even if you close it
+  sooner, the download is not lost: it starts the next time Edge starts.
 - TWO SPEEDS AT ONCE: above the speed buttons are small "both" buttons,
   each over the gap between two speeds, with lines to those two. Click
   one (e.g. between 1.25x and 1.5x) to save the tab's video as two MP3s,

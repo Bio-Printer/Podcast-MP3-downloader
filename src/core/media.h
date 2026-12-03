@@ -73,7 +73,7 @@ std::string ffmetaEscape(const std::string& value);
 struct TagSet {
     std::string title, artist, album, date, year, genre, comment, sourceUrl;
 };
-TagSet buildTags(const VideoInfo& info, double speed, double volume = 1.0);
+TagSet buildTags(const VideoInfo& info, double speed, double volume = 1.0, double balance = 0);
 std::string buildFfmetadata(const TagSet& tags);
 
 // Audio filter for the chosen speed ("" for 1.0x).
@@ -81,7 +81,14 @@ std::string tempoFilter(double speed, const std::string& engine);
 // Full ffmpeg -af chain: speed change, then volume boost with a limiter so
 // louder peaks are held just below full scale instead of distorting.
 // "" when nothing needs changing.
-std::string audioFilter(double speed, const std::string& engine, double volume);
+// balance (see Settings::balance) makes one side louder: the louder side is
+// raised and the other lowered by the same amount, so the overall loudness
+// stays about the same. Mono sound becomes stereo first.
+std::string audioFilter(double speed, const std::string& engine, double volume, double balance = 0);
+// ffmpeg filters for the balance alone ("" when even).
+std::string balanceFilter(double balance);
+// "even", "right 1.5x louder", "left 2x louder"
+std::string balanceText(double balance);
 // ffmpeg -vf for MP4 output: the picture sped up to match the sound. "" at 1x.
 std::string videoFilter(double speed);
 // yt-dlp format choice for MP4 output: picture up to 720p (H.264 preferred) plus the best sound.

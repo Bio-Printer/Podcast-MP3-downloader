@@ -27,6 +27,7 @@ struct JobRequest {
     double speed3 = 0;    // > 0: and a third one
     int bitrateKbps = 192;
     double volume = 1.25;
+    double balance = 0;   // left/right, see Settings::balance
     std::string outputDir;
     std::string tempoEngine = "rubberband";
     std::string fileNameTemplate = "{date} {speed}x {title}";
@@ -50,6 +51,7 @@ struct JobStatus {
     double speed3 = 0;     // third speed of a three-speed job, else 0
     int bitrateKbps = 192;
     double volume = 1.25;
+    double balance = 0;
     double duration = 0;   // source duration (seconds)
     std::string started;
     std::string finished;

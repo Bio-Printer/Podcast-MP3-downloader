@@ -5,7 +5,7 @@
 // The site dir must contain episode.mp4 / thumb.jpg (see tests/make_test_site.sh).
 // Rumble itself is replaced by a local page: the test copies the extension and
 // adds 127.0.0.1 as an extra "site" so the content script runs there.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
@@ -382,6 +382,94 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   console.log("All 3 ->", now.length - before3, "new MP3s | job:", last3.message);
   if (now.length !== before3 + 3 || !now.some((n) => /^\d{4}-\d\d-\d\d 1\.75x Test Episode/.test(n)))
     fail("'All 3' button did not make three MP3s (1.25x, 1.5x, 1.75x)");
+}
+
+// 6g. Left/right balance slider: "Right 2x louder" makes the right channel
+// 6 dB louder than the left (each side moved 3 dB).
+{
+  await page.goto(`${base}/v6test-episode-7.html`);
+  await page.bringToFront();
+  await popup.reload();
+  await popup.waitForTimeout(1000);
+  await popup.evaluate(() => {
+    const r = document.getElementById("balance");
+    r.value = "1";
+    r.dispatchEvent(new Event("input"));
+    r.dispatchEvent(new Event("change"));
+  });
+  await popup.waitForTimeout(500);
+  const label = await popup.textContent("#balanceValue");
+  const stored = await popup.evaluate(() => chrome.storage.local.get("balance"));
+  console.log("balance slider ->", label, JSON.stringify(stored));
+  if (label !== "Right 2x louder" || stored.balance !== 1) fail("balance slider did not save");
+  const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
+  const before = mp3s().length;
+  await popup.click("#sendTab");
+  await popup.waitForTimeout(800);
+  const startedNote = await popup.textContent("#notice");
+  await popup.screenshot({ path: path.join(shots, "8-popup-balance.png") });
+  console.log("popup after click:", startedNote);
+  if (!/You can close this tab/.test(startedNote)) fail("no 'safe to close' confirmation");
+  let now = mp3s();
+  for (let i = 0; i < 240 && now.length < before + 1; i++) {
+    await page.waitForTimeout(500);
+    now = mp3s();
+  }
+  const job = allJobs().pop();
+  const newest = path.join(outDir, now.map((n) => [n, fs.statSync(path.join(outDir, n)).mtimeMs]).sort((a, b) => b[1] - a[1])[0][0]);
+  const lr = [0, 1].map((c) => {
+    const r = spawnSync("ffmpeg", ["-hide_banner", "-i", newest, "-af", `pan=mono|c0=c${c},volumedetect`, "-f", "null", "-"]);
+    return Number((/mean_volume: (-?[\d.]+)/.exec(String(r.stderr)) || [])[1]);
+  });
+  console.log("balance job:", job.balance, "| left/right mean dB:", lr, "| difference:", (lr[1] - lr[0]).toFixed(1));
+  if (job.balance !== 1 || Math.abs(lr[1] - lr[0] - 6.0) > 0.5) fail("right side is not 2x louder");
+  await popup.click("#balanceEven");
+  await popup.waitForTimeout(300);
+  if ((await popup.textContent("#balanceValue")) !== "Even") fail("'Even' did not reset the balance");
+}
+
+// 6h. Click, then close the tab at once: the MP3 is still made.
+{
+  const tab2 = await context.newPage();
+  await tab2.goto(`${base}/v6test-episode-7.html`);
+  await tab2.bringToFront();
+  const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
+  const before = mp3s().length;
+  popup.evaluate(() => chrome.runtime.sendMessage({ type: "sendTab" })).catch(() => {});
+  await tab2.close();
+  let now = mp3s();
+  for (let i = 0; i < 240 && now.length < before + 1; i++) {
+    await page.waitForTimeout(500);
+    now = mp3s();
+  }
+  console.log("click then close the tab at once ->", now.length - before, "new MP3");
+  if (now.length !== before + 1) fail("closing the tab right after the click lost the download");
+}
+
+// 6i. A start that Edge was closed in the middle of is sent again the next
+// time the extension starts - and only once, even if it had reached the helper.
+{
+  const [sw] = context.serviceWorkers();
+  const jobsBefore = allJobs().length;
+  const r = await sw.evaluate(async (url) => {
+    const id = newJobId();
+    await chrome.storage.local.set({ pendingStarts: { [id]: { url, title: "", format: "mp3", speeds: null, created: BOOT - 1 } } });
+    await resumePending();
+    const left = (await chrome.storage.local.get("pendingStarts")).pendingStarts;
+    const again = await startJob(url, "", "mp3", null, id); // the same start once more
+    return { id, left: Object.keys(left).length, already: !!again.already, againId: again.jobId };
+  }, `${base}/v6test-episode-7.html`);
+  const jobs = allJobs();
+  console.log("resumed start:", JSON.stringify(r), "| new jobs:", jobs.length - jobsBefore);
+  if (r.left !== 0 || !r.already || r.againId !== r.id || jobs.length !== jobsBefore + 1 || !jobs.some((j) => j.id === r.id))
+    fail("pending start was not resumed exactly once");
+  const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
+  const before = mp3s().length;
+  for (let i = 0; i < 240 && !["done", "failed"].includes((allJobs().find((j) => j.id === r.id) || {}).state); i++)
+    await page.waitForTimeout(500);
+  const st = allJobs().find((j) => j.id === r.id);
+  console.log("resumed job ->", st.state, st.message, "| MP3s now", mp3s().length, "was", before);
+  if (st.state !== "done") fail("resumed job did not finish");
 }
 
 // A video page that stays open while the extension updates itself (step 8).

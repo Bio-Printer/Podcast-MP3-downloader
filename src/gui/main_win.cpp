@@ -679,6 +679,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         if (!bitrate.empty()) s.bitrateKbps = std::atoi(bitrate.c_str());
         std::string volume = argValue(args, "--volume");
         if (!volume.empty()) s.volume = std::atof(volume.c_str());
+        std::string balance = argValue(args, "--balance");
+        s.balance = balance.empty() ? 0 : std::atof(balance.c_str());
         normalizeSettings(s);
         g.request = requestFromSettings(s, url);
         g.request.id = jobId;

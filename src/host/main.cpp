@@ -1,6 +1,6 @@
 // podcastmp3-host: command line tool and Edge native-messaging helper.
 //
-//   podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--speed3 1.75] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]
+//   podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--speed3 1.75] [--bitrate 192] [--volume 1.25] [--balance 0.5] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]
 //   podcastmp3-host info <url>
 //   podcastmp3-host register | unregister
 //   podcastmp3-host --version
@@ -51,7 +51,8 @@ static void usage() {
     out(std::string(PMP3_PRODUCT_NAME " helper v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME +
         "\n\n"
         "Usage:\n"
-        "  podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--speed3 1.75] [--bitrate 192] [--volume 1.25] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]\n"
+        "  podcastmp3-host download <url> [--speed 1.5] [--speed2 1.25] [--speed3 1.75] [--bitrate 192] [--volume 1.25] [--balance 0.5] [--format mp3|mp4] [--out DIR] [--engine rubberband|atempo]\n"
+        "      --balance: left/right, 0 = even, 0.5 = right side 1.5x as loud, -1 = left side 2x as loud\n"
         "  podcastmp3-host info <url>          show what would be downloaded\n"
         "  podcastmp3-host register            connect the helper to Edge/Chrome\n"
         "  podcastmp3-host unregister\n"
@@ -64,6 +65,8 @@ struct Options {
     double speed = 0, speed2 = 0, speed3 = 0;
     int bitrate = 0;
     double volume = 0;
+    double balance = 0;
+    bool hasBalance = false;
 };
 
 static bool parseOptions(const std::vector<std::string>& a, size_t start, Options& o) {
@@ -84,7 +87,10 @@ static bool parseOptions(const std::vector<std::string>& a, size_t start, Option
             o.bitrate = std::atoi(v.c_str());
         else if (a[i] == "--volume" && next(v))
             o.volume = std::atof(v.c_str());
-        else if (a[i] == "--out" && next(v))
+        else if (a[i] == "--balance" && next(v)) {
+            o.balance = std::atof(v.c_str());
+            o.hasBalance = true;
+        } else if (a[i] == "--out" && next(v))
             o.out = v;
         else if (a[i] == "--engine" && next(v))
             o.engine = v;
@@ -109,6 +115,7 @@ static JobRequest makeRequest(const Options& o) {
     if (o.speed > 0) s.speed = o.speed;
     if (o.bitrate > 0) s.bitrateKbps = o.bitrate;
     if (o.volume > 0) s.volume = o.volume;
+    if (o.hasBalance) s.balance = o.balance;
     if (!o.out.empty()) s.outputDir = o.out;
     if (!o.engine.empty()) s.tempoEngine = o.engine;
     normalizeSettings(s);

@@ -5,7 +5,8 @@ play on your phone, already sped up to your preferred playback speed (default
 1.5x, pitch kept natural).
 
 * **Edge extension**: middle-click a video or a video thumbnail; pick speed
-  (1x–2.5x) and quality (128/160/192 kbps stereo) in the toolbar popup.
+  (1x–2.5x), volume boost, left/right balance and quality (128/160/192 kbps
+  stereo) in the toolbar popup.
 * **PodcastMP3.exe**: paste a link and download without Edge; shows progress
   for downloads started from Edge.
 * **podcastmp3-host.exe**: the helper Edge talks to (native messaging), also a

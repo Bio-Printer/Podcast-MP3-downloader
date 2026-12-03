@@ -372,7 +372,7 @@ std::string ffmetaEscape(const std::string& v) {
     return out;
 }
 
-TagSet buildTags(const VideoInfo& info, double speed, double volume) {
+TagSet buildTags(const VideoInfo& info, double speed, double volume, double balance) {
     TagSet t;
     t.title = info.title;
     t.artist = info.channel;
@@ -387,6 +387,7 @@ TagSet buildTags(const VideoInfo& info, double speed, double volume) {
     if (!t.date.empty()) c += "Published: " + t.date + "\n";
     c += "Speed: " + formatSpeed(speed) + "x\n";
     if (std::fabs(volume - 1.0) >= 0.001) c += "Volume: " + formatSpeed(volume) + "x\n";
+    if (std::fabs(balance) >= 0.005) c += "Balance: " + balanceText(balance) + "\n";
     c += "Downloaded " + nowLocalString() + " with " PMP3_PRODUCT_NAME " v" PMP3_VERSION;
     t.comment = c;
     return t;
@@ -432,15 +433,39 @@ std::string videoFilter(double speed) {
     return buf;
 }
 
-std::string audioFilter(double speed, const std::string& engine, double volume) {
+std::string balanceFilter(double balance) {
+    if (std::fabs(balance) < 0.005) return "";
+    // Ratio louder/quieter = 1 + |balance|, split evenly in loudness.
+    const double up = std::sqrt(1.0 + std::fabs(balance)), down = 1.0 / up;
+    const double left = balance > 0 ? down : up, right = balance > 0 ? up : down;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "aformat=channel_layouts=stereo,pan=stereo|c0=%.4f*c0|c1=%.4f*c1", left, right);
+    return buf;
+}
+
+std::string balanceText(double balance) {
+    if (std::fabs(balance) < 0.005) return "even";
+    return std::string(balance > 0 ? "right " : "left ") + formatSpeed(1.0 + std::fabs(balance)) + "x louder";
+}
+
+std::string audioFilter(double speed, const std::string& engine, double volume, double balance) {
     std::string chain = tempoFilter(speed, engine);
+    double peak = 1.0;  // the biggest gain any channel gets
+    std::string bal = balanceFilter(balance);
+    if (!bal.empty()) {
+        if (!chain.empty()) chain += ",";
+        chain += bal;
+        peak = std::sqrt(1.0 + std::fabs(balance));
+    }
     if (std::fabs(volume - 1.0) >= 0.001) {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "volume=%.4g", volume);
         if (!chain.empty()) chain += ",";
         chain += buf;
-        if (volume > 1.0) chain += ",alimiter=limit=0.97:level=0";
+        peak *= volume;
     }
+    // Louder peaks are held just below full scale instead of distorting.
+    if (peak > 1.0001) chain += ",alimiter=limit=0.97:level=0";
     return chain;
 }
 

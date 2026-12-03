@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.23
+
+- New "Left / right balance" slider in the popup, under Volume boost: makes
+  one side louder than the other (up to 4x), for either side. "Even" (or a
+  double-click on the slider) sets it back. The louder side is raised and
+  the other lowered by the same amount, so the overall loudness stays about
+  the same; mono sound is made stereo first. Applies to MP3 and MP4; the
+  MP3's comment says e.g. "Balance: right 1.5x louder". Command line:
+  --balance 0.5 (right 1.5x as loud), --balance -1 (left 2x as loud).
+- Starting a download can no longer be lost by closing the tab or window
+  right after clicking: each start is written down the moment you click and
+  crossed off once the helper has it. If Edge was closed in between, it is
+  sent the next time Edge starts (a notification says so), and never twice.
+- After you click "Download MP3 of this tab", the popup says
+  "Started - you can close this tab or window now" once it is safe.
+
 ## 0.1.22
 
 - File names no longer include the channel: "2025-12-24 1.25x Title.mp3".

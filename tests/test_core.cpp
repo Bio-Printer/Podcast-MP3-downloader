@@ -167,6 +167,18 @@ static void testFfmeta() {
     CHECK_EQ(audioFilter(1.0, "rubberband", 1.0), std::string(""));
     CHECK_EQ(audioFilter(1.0, "atempo", 0.8), std::string("volume=0.8"));
     CHECK(buildTags(info, 1.5, 1.25).comment.find("Volume: 1.25x") != std::string::npos);
+    // Left/right balance: ratio 1 + |b|, split evenly between the two sides.
+    CHECK_EQ(balanceFilter(0), std::string(""));
+    CHECK_EQ(balanceFilter(3), std::string("aformat=channel_layouts=stereo,pan=stereo|c0=0.5000*c0|c1=2.0000*c1"));
+    CHECK_EQ(balanceFilter(-3), std::string("aformat=channel_layouts=stereo,pan=stereo|c0=2.0000*c0|c1=0.5000*c1"));
+    CHECK_EQ(balanceText(0), std::string("even"));
+    CHECK_EQ(balanceText(0.5), std::string("right 1.5x louder"));
+    CHECK_EQ(balanceText(-1), std::string("left 2x louder"));
+    CHECK_EQ(audioFilter(1.0, "atempo", 1.0, 3),
+             std::string("aformat=channel_layouts=stereo,pan=stereo|c0=0.5000*c0|c1=2.0000*c1,alimiter=limit=0.97:level=0"));
+    CHECK_EQ(audioFilter(1.5, "atempo", 1.25, -1).find("atempo=1.5,aformat=channel_layouts=stereo,pan="), (size_t)0);
+    CHECK(buildTags(info, 1.5, 1.25, 0.5).comment.find("Balance: right 1.5x louder") != std::string::npos);
+    CHECK(buildTags(info, 1.5, 1.25, 0).comment.find("Balance") == std::string::npos);
 }
 
 static void testProgress() {
@@ -205,6 +217,13 @@ static void testNativeFraming() {
     std::string reply = handleHostRequest("{\"cmd\":\"nope\",\"requestId\":7}");
     CHECK(reply.find("\"requestId\":7") != std::string::npos);
     CHECK(reply.find("\"ok\":false") != std::string::npos);
+}
+
+static void testClientJobIds() {
+    CHECK(validClientJobId("20261203-142233-ab12cd"));
+    CHECK(!validClientJobId("../../evil"));
+    CHECK(!validClientJobId("a.b-cdefgh"));
+    CHECK(!validClientJobId("short"));
 }
 
 static void testRumbleEmbed() {
@@ -275,11 +294,13 @@ static void testJobStatusJson() {
     s.state = JobState::Converting;
     s.title = "Ünïcode title";
     s.percent = 42.5;
+    s.balance = -0.5;
     JobStatus r;
     CHECK(jobStatusFromJson(jobStatusToJson(s), r));
     CHECK_EQ(r.title, s.title);
     CHECK(r.state == JobState::Converting);
     CHECK_EQ(r.percent, 42.5);
+    CHECK_EQ(r.balance, -0.5);
 }
 
 static void testSettings() {
@@ -300,6 +321,14 @@ static void testSettings() {
     applySettingsJson(s, R"({"volume": 50})");
     normalizeSettings(s);
     CHECK_EQ(s.volume, 1.25);
+    CHECK_EQ(s.balance, 0.0);
+    applySettingsJson(s, R"({"balance": -1.234})");
+    normalizeSettings(s);
+    CHECK_EQ(s.balance, -1.23);
+    CHECK(settingsToJson(s).find("\"balance\": -1.23") != std::string::npos);
+    applySettingsJson(s, R"({"balance": 7})");
+    normalizeSettings(s);
+    CHECK_EQ(s.balance, 0.0);
     CHECK(!s.outputDir.empty());
     CHECK(toPath(s.outputDir) == defaultOutputDir());
     Settings old;
@@ -446,6 +475,7 @@ static void testUpdater() {
 }
 
 int main() {
+    testClientJobIds();
     testSanitize();
     testFormatting();
     testParseAndChoose();

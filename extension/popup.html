@@ -39,6 +39,17 @@
     <div class="scale"><span>1x (unchanged)</span><span>1.5x</span><span>2x</span></div>
   </section>
 
+  <section>
+    <div class="row">
+      <label for="balance" class="label">Left / right balance</label>
+      <output id="balanceValue" for="balance" class="value">Even</output>
+    </div>
+    <input type="range" id="balance" min="-3" max="3" step="0.1" value="0" list="balanceMarks"
+           aria-label="Left / right balance" title="Make one side louder than the other. Double-click to set it even again.">
+    <datalist id="balanceMarks"><option value="0"></option></datalist>
+    <div class="scale"><span>Left 4x louder</span><button type="button" id="balanceEven" class="linkish">Even</button><span>Right 4x louder</span></div>
+  </section>
+
   <section class="row">
     <label for="bitrate" class="label">Quality</label>
     <select id="bitrate">

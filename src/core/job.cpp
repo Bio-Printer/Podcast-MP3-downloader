@@ -53,6 +53,7 @@ std::string jobStatusToJson(const JobStatus& s) {
               {"speed3", s.speed3},
               {"bitrateKbps", s.bitrateKbps},
               {"volume", s.volume},
+              {"balance", s.balance},
               {"duration", s.duration},
               {"started", s.started},
               {"finished", s.finished},
@@ -80,6 +81,7 @@ bool jobStatusFromJson(const std::string& text, JobStatus& s) {
     s.speed3 = j.value("speed3", 0.0);
     s.bitrateKbps = j.value("bitrateKbps", 192);
     s.volume = j.value("volume", 1.0);
+    s.balance = j.value("balance", 0.0);
     s.duration = j.value("duration", 0.0);
     s.started = j.value("started", "");
     s.finished = j.value("finished", "");
@@ -104,6 +106,7 @@ JobRequest requestFromSettings(const Settings& s, const std::string& url) {
     r.speed = s.speed;
     r.bitrateKbps = s.bitrateKbps;
     r.volume = s.volume;
+    r.balance = s.balance;
     r.outputDir = s.outputDir;
     r.tempoEngine = s.tempoEngine;
     r.fileNameTemplate = s.fileNameTemplate;
@@ -153,6 +156,7 @@ JobRunner::JobRunner(JobRequest req, UpdateFn onUpdate, LogFn onLog)
     status_.speed3 = req_.video() ? 0 : req_.speed3;
     status_.bitrateKbps = req_.bitrateKbps;
     status_.volume = req_.volume;
+    status_.balance = req_.balance;
     status_.version = PMP3_VERSION_FULL;
     req_.format = normalizeFormat(req_.format);
     status_.format = req_.format;
@@ -289,7 +293,7 @@ JobStatus JobRunner::run() {
     double tRead = 0, tDownload = 0, tConvert = 0;
     status_.started = nowLocalString();
     log(std::string(PMP3_PRODUCT_NAME " v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME " - job " + req_.id);
-    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x" + (req_.speed2 > 0 ? " and " + formatSpeed(req_.speed2) + "x" : std::string()) + (req_.speed3 > 0 ? " and " + formatSpeed(req_.speed3) + "x" : std::string()) + "  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  output " + req_.outputDir);
+    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x" + (req_.speed2 > 0 ? " and " + formatSpeed(req_.speed2) + "x" : std::string()) + (req_.speed3 > 0 ? " and " + formatSpeed(req_.speed3) + "x" : std::string()) + "  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  balance " + balanceText(req_.balance) + "  output " + req_.outputDir);
 
     // Lets the browser extension cancel us by creating <id>.cancel.
     std::atomic<bool> watching{true};
@@ -672,7 +676,7 @@ JobStatus JobRunner::run() {
         fs::path metaFile = tmp / "tags.txt";
         {
             std::ofstream mf(metaFile, std::ios::binary | std::ios::trunc);
-            mf << buildFfmetadata(buildTags(info, sp, req_.volume));
+            mf << buildFfmetadata(buildTags(info, sp, req_.volume, req_.balance));
         }
         const double outDuration = info.duration > 0 ? info.duration / sp : 0;
 
@@ -687,7 +691,7 @@ JobStatus JobRunner::run() {
             a.insert(a.end(), {"-map", "0:a:0"});
             if (cover) a.insert(a.end(), {"-map", "2:v:0"});
             a.insert(a.end(), {"-map_metadata", "1", "-map_chapters", "-1"});
-            std::string filter = audioFilter(sp, eng, req_.volume);
+            std::string filter = audioFilter(sp, eng, req_.volume, req_.balance);
             if (!filter.empty()) a.insert(a.end(), {"-af", filter});
             if (req_.video()) {
                 // The picture is sped up together with the sound. At 1x an H.264
@@ -753,7 +757,7 @@ JobStatus JobRunner::run() {
 
         std::string id3err;
         if (!req_.video() &&
-            !addId3Extras(outTmp, info.webpageUrl, buildTags(info, sp, req_.volume).comment, id3err))
+            !addId3Extras(outTmp, info.webpageUrl, buildTags(info, sp, req_.volume, req_.balance).comment, id3err))
             log("Note: could not add source URL / comment frames: " + id3err);
 
         // ---- 4. Move into place -------------------------------------

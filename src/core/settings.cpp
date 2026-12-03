@@ -90,6 +90,9 @@ void normalizeSettings(Settings& s) {
     if (s.bitrateKbps < 64 || s.bitrateKbps > 320) s.bitrateKbps = 192;
     if (!(s.volume >= kVolumeMin && s.volume <= kVolumeMax)) s.volume = 1.25;
     s.volume = std::round(s.volume * 100.0) / 100.0;
+    if (!(s.balance >= -kBalanceMax && s.balance <= kBalanceMax)) s.balance = 0;
+    s.balance = std::round(s.balance * 100.0) / 100.0;
+    if (s.balance == 0) s.balance = 0;  // no "-0" in the settings file
     if (s.tempoEngine != "rubberband" && s.tempoEngine != "atempo") s.tempoEngine = "rubberband";
     // Older default names (speed at the end) move to the current default.
     if (trim(s.fileNameTemplate).empty() || s.fileNameTemplate == "{channel} - {title}{speedtag}" ||
@@ -106,6 +109,7 @@ void normalizeSettings(Settings& s) {
 std::string settingsToJson(const Settings& s) {
     json j = {{"outputDir", s.outputDir},           {"speed", s.speed},
               {"bitrateKbps", s.bitrateKbps},       {"volume", s.volume},
+              {"balance", s.balance},
               {"tempoEngine", s.tempoEngine},
               {"fileNameTemplate", s.fileNameTemplate}, {"autoCloseSeconds", s.autoCloseSeconds}};
     return j.dump(2);
@@ -118,6 +122,7 @@ void applySettingsJson(Settings& s, const std::string& text) {
     if (j.contains("speed") && j["speed"].is_number()) s.speed = j["speed"].get<double>();
     if (j.contains("bitrateKbps") && j["bitrateKbps"].is_number()) s.bitrateKbps = j["bitrateKbps"].get<int>();
     if (j.contains("volume") && j["volume"].is_number()) s.volume = j["volume"].get<double>();
+    if (j.contains("balance") && j["balance"].is_number()) s.balance = j["balance"].get<double>();
     if (j.contains("tempoEngine") && j["tempoEngine"].is_string())
         s.tempoEngine = j["tempoEngine"].get<std::string>();
     if (j.contains("fileNameTemplate") && j["fileNameTemplate"].is_string())

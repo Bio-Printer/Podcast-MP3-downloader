@@ -8,6 +8,7 @@
 #include "version.h"
 #include "updater.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
@@ -136,7 +137,7 @@ std::string extensionVersionOnDisk() {
 // ---- launching ---------------------------------------------------------
 
 bool launchJobProcess(const std::string& jobId, const std::string& url, double speed, int bitrate, double volume,
-                      const std::string& format, std::string& err, double speed2, double speed3) {
+                      const std::string& format, std::string& err, double speed2, double speed3, double balance) {
     fs::path dir = executableDir();
     std::error_code ec;
     std::vector<std::string> args;
@@ -147,6 +148,7 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
                 std::to_string(bitrate), "--volume", formatSpeed(volume), "--format", format};
         if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
         if (speed3 > 0) args.insert(args.end(), {"--speed3", formatSpeed(speed3)});
+        if (balance != 0) args.insert(args.end(), {"--balance", formatSpeed(balance)});
         return spawnDetached(args, err, false);
     }
     fs::path host = dir / L"podcastmp3-host.exe";
@@ -157,7 +159,15 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
             std::to_string(bitrate), "--volume", formatSpeed(volume), "--format", format};
     if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
     if (speed3 > 0) args.insert(args.end(), {"--speed3", formatSpeed(speed3)});
+    if (balance != 0) args.insert(args.end(), {"--balance", formatSpeed(balance)});
     return spawnDetached(args, err, true);
+}
+
+bool validClientJobId(const std::string& id) {
+    if (id.size() < 8 || id.size() > 64) return false;
+    for (char c : id)
+        if (!std::isalnum((unsigned char)c) && c != '-') return false;
+    return true;
 }
 
 bool openInFileManager(const std::string& path, bool selectFile) {
@@ -351,13 +361,31 @@ std::string handleHostRequest(const std::string& requestJson) {
                 check.speed = speed;
                 check.bitrateKbps = bitrate;
                 if (req.contains("volume") && req["volume"].is_number()) check.volume = req["volume"].get<double>();
+                if (req.contains("balance") && req["balance"].is_number()) check.balance = req["balance"].get<double>();
                 normalizeSettings(check);
+                // The extension names the job itself, so that if it has to
+                // send the same start again (Edge was closed mid-way), the
+                // job is not started twice.
+                std::string wanted = req.value("jobId", "");
+                std::error_code exEc;
+                if (validClientJobId(wanted) && fs::exists(jobStatusFile(wanted), exEc)) {
+                    std::string text;
+                    JobStatus old;
+                    if (readTextFile(jobStatusFile(wanted), text) && jobStatusFromJson(text, old)) {
+                        reply["ok"] = true;
+                        reply["jobId"] = old.id;
+                        reply["job"] = jobToJson(old);
+                        reply["already"] = true;
+                        return reply.dump();
+                    }
+                }
                 JobStatus st;
-                st.id = newJobId();
+                st.id = validClientJobId(wanted) ? wanted : newJobId();
                 st.url = url;
                 st.speed = check.speed;
                 st.bitrateKbps = check.bitrateKbps;
                 st.volume = check.volume;
+                st.balance = check.balance;
                 st.format = normalizeFormat(req.value("format", "mp3"));
                 // Two-speed MP3 job: a second speed (one download, two MP3 files).
                 // ... or three ("All 3"): speed3.
@@ -391,7 +419,8 @@ std::string handleHostRequest(const std::string& requestJson) {
                 if (req.contains("userAgent") && req["userAgent"].is_string())
                     writeTextFileAtomic(jobUserAgentFile(st.id), req["userAgent"].get<std::string>());
                 std::string err;
-                if (launchJobProcess(st.id, url, check.speed, check.bitrateKbps, check.volume, st.format, err, st.speed2, st.speed3)) {
+                if (launchJobProcess(st.id, url, check.speed, check.bitrateKbps, check.volume, st.format, err, st.speed2, st.speed3,
+                                     check.balance)) {
                     reply["ok"] = true;
                     reply["jobId"] = st.id;
                     reply["job"] = jobToJson(st);

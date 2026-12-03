@@ -3,7 +3,7 @@
 "use strict";
 
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 2.5];
-const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25 };
+const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0 };
 const manifest = chrome.runtime.getManifest();
 const myVersion = manifest.version_name || manifest.version;
 const $ = (id) => document.getElementById(id);
@@ -16,13 +16,14 @@ function native(payload) {
   return bg({ type: "native", payload });
 }
 
-function notice(html) {
+function notice(html, good) {
   const n = $("notice");
   if (!html) {
     n.hidden = true;
     return;
   }
   n.innerHTML = html;
+  n.classList.toggle("good", !!good);
   n.hidden = false;
 }
 
@@ -50,6 +51,8 @@ async function renderSpeeds() {
   $("bitrate").value = String(p.bitrateKbps);
   $("volume").value = String(p.volume);
   showVolume(p.volume);
+  $("balance").value = String(Number(p.balance) || 0);
+  showBalance(Number(p.balance) || 0);
 }
 
 // Small "both" buttons centered over the gap between two neighbouring speed
@@ -142,6 +145,25 @@ $("volume").addEventListener("change", async () => {
   native({ cmd: "setSettings", settings: { volume: v } });
 });
 
+// Left/right balance: 0 = even; 0.5 = the right side 1.5x as loud as the
+// left; -1 = the left side 2x as loud as the right.
+function showBalance(b) {
+  b = Number(b);
+  const n = (1 + Math.abs(b)).toFixed(1).replace(/\.0$/, "");
+  $("balanceValue").textContent = Math.abs(b) < 0.05 ? "Even" : `${b > 0 ? "Right" : "Left"} ${n}x louder`;
+}
+async function saveBalance(b) {
+  b = Math.abs(b) < 0.05 ? 0 : Math.round(b * 10) / 10;
+  $("balance").value = String(b);
+  showBalance(b);
+  await chrome.storage.local.set({ balance: b });
+  native({ cmd: "setSettings", settings: { balance: b } });
+}
+$("balance").addEventListener("input", () => showBalance($("balance").value));
+$("balance").addEventListener("change", () => saveBalance(Number($("balance").value)));
+$("balance").addEventListener("dblclick", () => saveBalance(0));
+$("balanceEven").addEventListener("click", () => saveBalance(0));
+
 $("bitrate").addEventListener("change", async () => {
   const v = Number($("bitrate").value);
   await chrome.storage.local.set({ bitrateKbps: v });
@@ -227,6 +249,7 @@ async function refreshJobs() {
 }
 
 async function sendTab(format, speeds) {
+  notice("Starting...", true);
   const reply = await bg({ type: "sendTab", format, speeds });
   if (!reply.ok) notice(escapeHtml(reply.error || "Could not start"));
   else if (reply.choosing) {
@@ -234,6 +257,8 @@ async function sendTab(format, speeds) {
     notice(`This page has ${reply.count} videos. Pick one in the box on the page.`);
     setTimeout(() => window.close(), 1200);
     return;
+  } else {
+    notice("&#10003; Started &mdash; the helper has it. You can close this tab or window now.", true);
   }
   refreshJobs();
 }
