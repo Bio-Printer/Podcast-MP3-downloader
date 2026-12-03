@@ -72,6 +72,10 @@ enum CtlId {
     IDC_VOLUME,
     IDC_LBL_VOLUME,
     IDC_LBL_FOLDER,
+    IDC_LBL_BALANCE,
+    IDC_BALANCE,
+    IDC_BALANCE_VALUE,
+    IDC_BALANCE_EVEN,
 };
 
 const UINT_PTR kAutoCloseTimer = 1;
@@ -184,6 +188,25 @@ double comboVolume() {
     return (i >= 0 && i < kVolumeChoiceCount) ? kVolumeChoices[i] : 1.25;
 }
 
+// Left/right balance slider: positions -30 ... 30 are tenths of a step
+// (Settings::balance -3 ... 3); 0 is even.
+double sliderBalance() {
+    int pos = (int)SendMessageW(ctl(IDC_BALANCE), TBM_GETPOS, 0, 0);
+    return pos / 10.0;
+}
+
+void showBalance() {
+    double b = sliderBalance();
+    std::string t = std::fabs(b) < 0.05 ? std::string("Even")
+                                        : std::string(b > 0 ? "Right " : "Left ") + formatSpeed(1.0 + std::fabs(b)) + "x louder";
+    setText(IDC_BALANCE_VALUE, t);
+}
+
+void setBalance(double b) {
+    SendMessageW(ctl(IDC_BALANCE), TBM_SETPOS, TRUE, (LPARAM)(int)std::lround(b * 10));
+    showBalance();
+}
+
 int comboBitrate() {
     int i = (int)SendMessageW(ctl(IDC_BITRATE), CB_GETCURSEL, 0, 0);
     return (i >= 0 && i < kBitrateChoiceCount) ? kBitrateChoices[i] : 192;
@@ -224,6 +247,11 @@ void layoutMain() {
     move(IDC_BITRATE, x2 + 170, y, 120, 200);
     move(IDC_LBL_VOLUME, x2 + 310, y + 4, 86, 18);
     move(IDC_VOLUME, x2 + 396, y, 80, 200);
+    y += rowH + 10;
+    move(IDC_LBL_BALANCE, m, y + 4, lbl, 18);
+    move(IDC_BALANCE, x2 - 4, y, 290, 26);
+    move(IDC_BALANCE_VALUE, x2 + 296, y + 4, 120, 18);
+    move(IDC_BALANCE_EVEN, x2 + 420, y, 56, rowH);
     y += rowH + 10;
     move(IDC_LBL_FOLDER, m, y + 4, lbl, 18);
     move(IDC_FOLDER, x2, y, w - x2 - m - 160, rowH);
@@ -352,6 +380,7 @@ void onDownloadClicked() {
     s.speed = comboSpeed();
     s.bitrateKbps = comboBitrate();
     s.volume = comboVolume();
+    s.balance = sliderBalance();
     std::string folder = trim(getText(IDC_FOLDER));
     if (!folder.empty()) s.outputDir = folder;
     saveSettings(s);
@@ -454,6 +483,15 @@ void createMainControls() {
         if (std::fabs(kVolumeChoices[i] - s.volume) < 0.001) volSel = i;
     }
     SendMessageW(ctl(IDC_VOLUME), CB_SETCURSEL, (WPARAM)volSel, 0);
+    add(L"STATIC", L"Balance:", 0, IDC_LBL_BALANCE);
+    HWND bal = add(TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ | TBS_AUTOTICKS | TBS_BOTTOM, IDC_BALANCE);
+    SendMessageW(bal, TBM_SETRANGE, TRUE, MAKELPARAM(-30, 30));
+    SendMessageW(bal, TBM_SETTICFREQ, 10, 0);  // ticks at left 4x, 3x, 2x, even, right 2x, 3x, 4x
+    SendMessageW(bal, TBM_SETLINESIZE, 0, 1);
+    SendMessageW(bal, TBM_SETPAGESIZE, 0, 5);
+    add(L"STATIC", L"Even", SS_NOPREFIX, IDC_BALANCE_VALUE);
+    add(L"BUTTON", L"Even", WS_TABSTOP | BS_PUSHBUTTON, IDC_BALANCE_EVEN);
+    setBalance(s.balance);
     add(L"STATIC", L"Save MP3 in:", 0, IDC_LBL_FOLDER);
     add(L"EDIT", W(s.outputDir), WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, IDC_FOLDER);
     add(L"BUTTON", L"Browse...", WS_TABSTOP | BS_PUSHBUTTON, IDC_BROWSE);
@@ -518,7 +556,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_GETMINMAXINFO: {
             auto mmi = (MINMAXINFO*)lp;
             mmi->ptMinTrackSize.x = S(g.jobMode ? 420 : 620);
-            mmi->ptMinTrackSize.y = S(g.jobMode ? 190 : 380);
+            mmi->ptMinTrackSize.y = S(g.jobMode ? 190 : 414);
             return 0;
         }
         case 0x02E0: {  // WM_DPICHANGED
@@ -535,9 +573,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetBkMode(dc, TRANSPARENT);
             return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
         }
+        case WM_HSCROLL:
+            if ((HWND)lp == ctl(IDC_BALANCE)) showBalance();
+            return 0;
         case WM_COMMAND: {
             int id = LOWORD(wp);
             switch (id) {
+                case IDC_BALANCE_EVEN: setBalance(0); break;
                 case IDC_DOWNLOAD: onDownloadClicked(); break;
                 case IDC_PASTE: {
                     std::string u = clipboardUrl();
@@ -661,7 +703,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     LocalFree(wargv);
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES};
+    INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_BAR_CLASSES};
     InitCommonControlsEx(&icc);
 
     // Keep the Edge link pointing at this copy of the program. This is what
@@ -713,7 +755,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     HDC dc = GetDC(nullptr);
     int sysDpi = GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(nullptr, dc);
-    int w = MulDiv(g.jobMode ? 520 : 720, sysDpi, 96), h = MulDiv(g.jobMode ? 200 : 520, sysDpi, 96);
+    int w = MulDiv(g.jobMode ? 520 : 720, sysDpi, 96), h = MulDiv(g.jobMode ? 200 : 554, sysDpi, 96);
     std::wstring title = g.jobMode ? (g.request.video() ? L"Podcast MP3 - video (MP4)" : L"Podcast MP3")
                                    : W(std::string(PMP3_PRODUCT_NAME " v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME);
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;

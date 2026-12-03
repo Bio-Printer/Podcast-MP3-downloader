@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.24
+
+- PodcastMP3.exe has the left / right balance slider too, in its own row
+  under speed, quality and volume boost: the value next to it reads e.g.
+  "Right 1.5x louder", and "Even" sets it back. It is saved with the other
+  settings when you press Download MP3.
+
 ## 0.1.23
 
 - New "Left / right balance" slider in the popup, under Volume boost: makes

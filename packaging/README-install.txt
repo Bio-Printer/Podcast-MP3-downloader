@@ -63,7 +63,8 @@ USING IT
   selected one is outlined in green).
 - The progress window closes itself 30 seconds after finishing. Click
   anywhere in it to keep it open.
-- Or paste a link into PodcastMP3.exe directly (no Edge needed).
+- Or paste a link into PodcastMP3.exe directly (no Edge needed). It has the
+  same speed, quality, volume boost and left / right balance settings.
 - MP3 files go to   C:\Tmp\Audio   (change it in PodcastMP3.exe), named
   like   2026-10-15 1.5x Title.mp3   (the video's publish date;
   today's date if the page does not give one).
