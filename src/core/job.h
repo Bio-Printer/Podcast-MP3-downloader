@@ -75,13 +75,29 @@ JobRequest requestFromSettings(const Settings& s, const std::string& url);
 fs::path jobStatusFile(const std::string& id);
 fs::path jobCancelFile(const std::string& id);
 // Browser cookies (Netscape cookies.txt) and the browser's User-Agent handed
-// over by the extension for sites behind Cloudflare (Rumble). The job moves
-// them into its private temp folder at start; they are deleted with it.
+// over by the extension for sites behind Cloudflare (Rumble). The job copies
+// them into its private temp folder; the originals are deleted when the job
+// ends, unless it failed (kept for "Retry" in the progress window, which
+// deletes them when it closes - see removeJobHandover).
 fs::path jobCookieFile(const std::string& id);
 fs::path jobUserAgentFile(const std::string& id);
 // Rumble's video info as fetched by Edge (see parseRumbleEmbedJson).
 fs::path jobRumbleInfoFile(const std::string& id);
+// Deletes what the extension handed over for a job (cookies, User-Agent, Rumble info).
+void removeJobHandover(const std::string& id);
 std::vector<JobStatus> listRecentJobs(size_t max);
+
+// True if a tool's error output says the network failed: no connection, the
+// site's name could not be looked up, the connection was refused, reset or
+// timed out, or the server had a temporary problem (HTTP 5xx). Such errors
+// are worth trying again after a pause (e.g. while switching networks).
+bool isNetworkError(const std::string& toolError);
+// Seconds to wait before network retry number n (0 = first retry); -1 when
+// it is time to give up (after about 3.5 minutes in all).
+int networkRetryDelay(int attempt);
+const int kNetworkRetries = 10;
+// "rumble.com" from "https://rumble.com/embed/v7h4xv4/?pub=4n85c4".
+std::string urlHost(const std::string& url);
 void pruneOldJobs(size_t keep);
 
 class JobRunner {
@@ -100,6 +116,10 @@ public:
 private:
     bool runStep(const std::vector<std::string>& args, const std::function<void(const std::string&)>& onLine,
                  std::string& stderrOut, int& exitCode);
+    // runStep, tried again (after a pause, with a countdown in the status)
+    // while it fails with a network error. "what" is the status text.
+    bool runStepRetrying(const std::vector<std::string>& args, const std::function<void(const std::string&)>& onLine,
+                         std::string& stderrOut, int& exitCode, const std::string& what);
     void update();
     void fail(const std::string& error);
     void log(const std::string& line);

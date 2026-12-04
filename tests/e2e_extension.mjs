@@ -472,6 +472,28 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   if (st.state !== "done") fail("resumed job did not finish");
 }
 
+// 6j. A failed download's notification has a "Retry" button that starts the
+// same video again at the same speed.
+{
+  const [sw] = context.serviceWorkers();
+  const r = await sw.evaluate(async (url) => {
+    notifyFinished({ id: "20000101-000000-fa11ed", state: "failed", url, title: "Retry test", format: "mp3", speed: 1.25, error: "Could not reach x" });
+    await new Promise((res) => setTimeout(res, 500));
+    const all = await new Promise((res) => chrome.notifications.getAll(res));
+    const saved = (await chrome.storage.local.get("retry:20000101-000000-fa11ed"))["retry:20000101-000000-fa11ed"];
+    const reply = await retryFromNotification("job:20000101-000000-fa11ed");
+    const left = await chrome.storage.local.get("retry:20000101-000000-fa11ed");
+    return { shown: !!all["job:20000101-000000-fa11ed"], saved, ok: reply && reply.ok, speed: reply && reply.speed, jobId: reply && reply.jobId, left: Object.keys(left).length };
+  }, `${base}/v6test-episode-7.html`);
+  console.log("notification Retry ->", JSON.stringify(r));
+  if (!r.shown || !r.saved || !r.ok || r.speed !== 1.25 || r.left !== 0) fail("Retry on the failed-download notification did not start the job again");
+  for (let i = 0; i < 240 && !["done", "failed"].includes((allJobs().find((j) => j.id === r.jobId) || {}).state); i++)
+    await page.waitForTimeout(500);
+  const st = allJobs().find((j) => j.id === r.jobId);
+  console.log("retried job ->", st.state, st.message);
+  if (st.state !== "done" || st.speed !== 1.25) fail("retried job did not finish at 1.25x");
+}
+
 // A video page that stays open while the extension updates itself (step 8).
 await page.goto(`${base}/v6test-episode-7.html`);
 

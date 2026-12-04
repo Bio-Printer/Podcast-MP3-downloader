@@ -226,6 +226,33 @@ static void testClientJobIds() {
     CHECK(!validClientJobId("short"));
 }
 
+static void testNetworkErrors() {
+    // The error from a network switch on Windows (name lookup failed).
+    CHECK(isNetworkError("ERROR: [RumbleEmbed] v7h4xv4: Unable to download JSON metadata: HTTPSConnection("
+                         "host='rumble.com', port=443): Failed to resolve 'rumble.com' ([Errno 11001] getaddrinfo "
+                         "failed) (caused by TransportError(...))"));
+    CHECK(isNetworkError("ERROR: [generic] Unable to download webpage: <urlopen error [Errno 111] Connection refused>"));
+    CHECK(isNetworkError("ERROR: unable to download video data: The read operation timed out"));
+    CHECK(isNetworkError("[Errno 10054] An existing connection was forcibly closed by the remote host"));
+    CHECK(isNetworkError("ERROR: unable to download video data: HTTP Error 503: Service Unavailable"));
+    CHECK(isNetworkError("Temporary failure in name resolution"));
+    CHECK(!isNetworkError("ERROR: [youtube] abc: Sign in to confirm you're not a bot"));
+    CHECK(!isNetworkError("ERROR: unable to download video data: HTTP Error 403: Forbidden"));
+    CHECK(!isNetworkError("ERROR: [generic] Got HTTP Error 503 caused by Cloudflare anti-bot challenge"));
+    CHECK(!isNetworkError("ERROR: [youtube] abc: Video unavailable"));
+    CHECK(!isNetworkError(""));
+    int total = 0, n = 0;
+    for (; networkRetryDelay(n) >= 0; ++n) total += networkRetryDelay(n);
+    CHECK_EQ(n, kNetworkRetries);
+    CHECK(total >= 180 && total <= 240);
+    CHECK_EQ(networkRetryDelay(0), 3);
+    CHECK_EQ(networkRetryDelay(-1), -1);
+    CHECK_EQ(urlHost("https://rumble.com/embed/v7h4xv4/?pub=4n85c4"), std::string("rumble.com"));
+    CHECK_EQ(urlHost("https://www.YouTube.com/watch?v=x"), std::string("youtube.com"));
+    CHECK_EQ(urlHost("http://127.0.0.1:8765/episode.mp4"), std::string("127.0.0.1"));
+    CHECK_EQ(urlHost("https://t.me#x"), std::string("t.me"));
+}
+
 static void testRumbleEmbed() {
     const char* sample = R"J({"fps":30,"w":1280,"h":720,
       "u":{"tar":{"url":"https://hugh.cdn.rumble.cloud/video/x/YtX7A.caa.tar?r_file=chunklist.m3u8"},
@@ -475,6 +502,7 @@ static void testUpdater() {
 }
 
 int main() {
+    testNetworkErrors();
     testClientJobIds();
     testSanitize();
     testFormatting();

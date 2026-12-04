@@ -231,7 +231,7 @@ function jobLine(j) {
   if (!final) add("Cancel", () => native({ cmd: "cancel", jobId: j.id }).then(refreshJobs));
   if (j.state === "failed")
     add("Try again", () =>
-      bg({ type: "start", url: j.url, title: j.title, format: j.format, speeds: j.speed2 ? [j.speed, j.speed2, j.speed3].filter(Boolean) : undefined }).then(refreshJobs));
+      bg({ type: "start", url: j.url, title: j.title, format: j.format, speeds: [j.speed, j.speed2, j.speed3].filter(Boolean) }).then(refreshJobs));
   return li;
 }
 

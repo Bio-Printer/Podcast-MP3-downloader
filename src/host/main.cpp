@@ -147,6 +147,7 @@ static int cmdDownload(const Options& o, bool quiet) {
         },
         nullptr);
     JobStatus st = runner.run();
+    removeJobHandover(r.id);  // (no Retry button here)
     if (!quiet) {
         out("\n");
         if (st.state == JobState::Done)

@@ -254,16 +254,18 @@ async function rumbleInfo(url) {
 
 // format: "mp3" (audio, the normal case) or "mp4" (video with the same speed
 // and volume changes). speeds: optional [a, b] or [a, b, c] for one download
-// saved as two or three MP3s (the popup's "both" / "All 3" buttons);
-// otherwise the chosen speed.
+// saved as two or three MP3s (the popup's "both" / "All 3" buttons), or [a]
+// for one given speed (Retry / Try again); otherwise the chosen speed.
 async function startJob(url, title, format, speeds, jobId) {
   jobId = jobId || newJobId();
   format = format === "mp4" ? "mp4" : "mp3";
-  const two = format === "mp3" && Array.isArray(speeds) && speeds.length >= 2 ? speeds.slice(0, 3).map(Number) : null;
-  await savePending(jobId, { url, title, format, speeds: two, created: Date.now() });
+  const list = Array.isArray(speeds) ? speeds.map(Number).filter((n) => n > 0) : [];
+  const two = format === "mp3" && list.length >= 2 ? list.slice(0, 3) : null;
   const p = await prefs();
+  const speed = two ? two[0] : list[0] || p.speed;
+  await savePending(jobId, { url, title, format, speeds: two || [speed], created: Date.now() });
   const msg = {
-    cmd: "start", jobId, url, title, speed: two ? two[0] : p.speed, bitrateKbps: p.bitrateKbps,
+    cmd: "start", jobId, url, title, speed, bitrateKbps: p.bitrateKbps,
     volume: p.volume, balance: p.balance, format,
   };
   if (two) msg.speed2 = two[1];
@@ -287,7 +289,7 @@ async function startJob(url, title, format, speeds, jobId) {
     reply.error =
       "The Podcast MP3 helper program is not connected. Run PodcastMP3.exe once from its folder, then try again.";
   }
-  return { ...reply, speed: two ? speedList(two) : p.speed, format, speeds: two };
+  return { ...reply, speed: two ? speedList(two) : speed, format, speeds: two };
 }
 
 // [1.25, 1.5, 1.75] -> "1.25x, 1.5x and 1.75" (the caller adds the last "x")
@@ -330,11 +332,36 @@ function notifyFinished(j) {
     title: ok ? kind + " ready" : j.state === "cancelled" ? "Download cancelled" : kind + " download failed",
     message: (j.title || j.url) + (ok ? "\n" + j.message : "\n" + (j.error || "")),
     priority: ok ? 0 : 1,
-    // Windows would hide it after ~5 s; keep it up and remove it after 30 s.
+    // Windows would hide it after ~5 s; keep it up and remove it after 30 s
+    // (a failed one stays until dismissed, with its Retry button).
     requireInteraction: true,
+    ...(ok ? {} : { buttons: [{ title: "Retry" }] }),
   });
-  chrome.alarms.create("clear:job:" + j.id, { delayInMinutes: NOTIFY_SECONDS / 60 });
+  if (ok) chrome.alarms.create("clear:job:" + j.id, { delayInMinutes: NOTIFY_SECONDS / 60 });
+  else
+    chrome.storage.local.set({
+      ["retry:" + j.id]: { url: j.url, title: j.title || "", format: j.format, speeds: [j.speed, j.speed2, j.speed3].filter(Boolean) },
+    });
 }
+
+// "Retry" on a failed download's notification: the same video, speeds and
+// format again (e.g. after switching to a network that works).
+async function retryFromNotification(id) {
+  if (!id.startsWith("job:")) return null;
+  const key = "retry:" + id.slice(4);
+  const { [key]: r } = await chrome.storage.local.get(key);
+  chrome.notifications.clear(id);
+  chrome.storage.local.remove(key);
+  if (!r || !r.url) return null;
+  const reply = await startJob(r.url, r.title, r.format, r.speeds);
+  if (!reply.ok)
+    chrome.notifications.create({ type: "basic", iconUrl: "icons/icon128.png", title: "Podcast MP3 could not start", message: reply.error || "" });
+  return reply;
+}
+chrome.notifications.onButtonClicked.addListener((id) => retryFromNotification(id));
+chrome.notifications.onClosed.addListener((id) => {
+  if (id.startsWith("job:")) chrome.storage.local.remove("retry:" + id.slice(4));
+});
 
 chrome.notifications.onClicked.addListener((id) => {
   if (id.startsWith("job:")) native({ cmd: "open", jobId: id.slice(4) });

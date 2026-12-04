@@ -66,6 +66,7 @@ enum CtlId {
     IDC_PLAY,
     IDC_CLOSE,
     IDC_SHOWLOG,
+    IDC_RETRY,
     IDC_LBL_URL,
     IDC_LBL_SPEED,
     IDC_LBL_BITRATE,
@@ -285,6 +286,7 @@ void layoutJob() {
     move(IDC_SHOWLOG, m, by, 80, 28);
     move(IDC_PLAY, w - m - 3 * 92 + 2, by, 88, 28);
     move(IDC_OPENFOLDER, w - m - 2 * 92 + 2, by, 88, 28);
+    move(IDC_RETRY, w - m - 2 * 92 + 2, by, 88, 28);  // (shown instead of Open folder after a failure)
     move(IDC_CANCEL, w - m - 90, by, 90, 28);
     move(IDC_CLOSE, w - m - 90, by, 90, 28);
 }
@@ -305,6 +307,7 @@ void showFinishedButtons(const JobStatus& s) {
         ShowWindow(ctl(IDC_CLOSE), SW_SHOW);
         ShowWindow(ctl(IDC_PLAY), done ? SW_SHOW : SW_HIDE);
         ShowWindow(ctl(IDC_OPENFOLDER), done ? SW_SHOW : SW_HIDE);
+        ShowWindow(ctl(IDC_RETRY), done ? SW_HIDE : SW_SHOW);
         ShowWindow(ctl(IDC_SHOWLOG), SW_SHOW);
     } else {
         EnableWindow(ctl(IDC_DOWNLOAD), TRUE);
@@ -523,7 +526,8 @@ void createJobControls() {
     add(L"BUTTON", L"Open folder", WS_TABSTOP | BS_PUSHBUTTON, IDC_OPENFOLDER);
     add(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, IDC_CANCEL);
     add(L"BUTTON", L"Close", WS_TABSTOP | BS_DEFPUSHBUTTON, IDC_CLOSE);
-    for (int id : {IDC_SHOWLOG, IDC_PLAY, IDC_OPENFOLDER, IDC_CLOSE}) ShowWindow(ctl(id), SW_HIDE);
+    add(L"BUTTON", L"Retry", WS_TABSTOP | BS_PUSHBUTTON, IDC_RETRY);
+    for (int id : {IDC_SHOWLOG, IDC_PLAY, IDC_OPENFOLDER, IDC_CLOSE, IDC_RETRY}) ShowWindow(ctl(id), SW_HIDE);
 }
 
 void stopAutoClose() {
@@ -611,6 +615,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     setText(IDC_STATUS, "Cancelling...");
                     break;
                 case IDC_CLOSE: DestroyWindow(hwnd); break;
+                case IDC_RETRY:
+                    // The same job again (same settings, same cookies from Edge),
+                    // e.g. after switching to a network that works.
+                    if (!g.running) {
+                        stopAutoClose();
+                        for (int id : {IDC_RETRY, IDC_CLOSE, IDC_PLAY, IDC_OPENFOLDER, IDC_SHOWLOG})
+                            ShowWindow(ctl(id), SW_HIDE);
+                        ShowWindow(ctl(IDC_CANCEL), SW_SHOW);
+                        setText(IDC_STATUS, "Trying again...");
+                        startJob(g.request);
+                    }
+                    break;
                 case IDC_SHOWLOG: {
                     fs::path log = logsDir() / toPath(g.request.id + ".log");
                     ShellExecuteW(hwnd, L"open", L"notepad.exe", log.wstring().c_str(), nullptr, SW_SHOWNORMAL);
@@ -681,6 +697,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_DESTROY:
             if (g.runner) g.runner->cancel();
             if (g.worker.joinable()) g.worker.join();
+            if (g.jobMode) removeJobHandover(g.request.id);  // kept until now for Retry
             PostQuitMessage(0);
             return 0;
     }

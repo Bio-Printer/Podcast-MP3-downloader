@@ -125,6 +125,11 @@ IF SOMETHING GOES WRONG
   that computer, pass any "Verify you are human" check and play a video,
   then try again. Podcast MP3 hands Edge's rumble.com cookies to the
   download, so once Edge is let in, the download is too.
+- The network drops or you switch networks during a download: Podcast MP3
+  waits and tries again by itself for about 3.5 minutes ("Network problem
+  ... trying again in 10 s"); a cut-off download continues where it
+  stopped. If it still fails, press "Retry" in the progress window or on
+  the "download failed" notification (or "Try again" in the popup).
 - "Helper not connected" in the popup: run PodcastMP3.exe once.
 - A download fails: click "Show log" in the progress window (logs are in
   %LOCALAPPDATA%\PodcastMP3\logs). Sites change; the "Update" button in

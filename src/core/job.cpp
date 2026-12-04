@@ -119,6 +119,52 @@ fs::path jobCookieFile(const std::string& id) { return jobsDir() / toPath(id + "
 fs::path jobUserAgentFile(const std::string& id) { return jobsDir() / toPath(id + ".ua"); }
 fs::path jobRumbleInfoFile(const std::string& id) { return jobsDir() / toPath(id + ".rumble.json"); }
 
+void removeJobHandover(const std::string& id) {
+    std::error_code ec;
+    for (const fs::path& f : {jobCookieFile(id), jobUserAgentFile(id), jobRumbleInfoFile(id)}) fs::remove(f, ec);
+}
+
+bool isNetworkError(const std::string& toolError) {
+    const std::string t = toLower(toolError);
+    // Cloudflare's "checking your browser" page (HTTP 503/403) is not a
+    // network problem: the job retries that as a regular browser instead.
+    if (t.find("cloudflare") != std::string::npos) return false;
+    static const char* const kSigns[] = {
+        // the name could not be looked up (no connection / switching networks)
+        "getaddrinfo failed", "errno 11001", "errno 11002", "errno 11004", "name or service not known",
+        "temporary failure in name resolution", "nodename nor servname", "failed to resolve",
+        "no address associated with hostname",
+        // no route / refused / dropped / too slow
+        "network is unreachable", "no route to host", "connection refused", "connection reset",
+        "connection aborted", "connectionreseterror", "remotedisconnected", "remote end closed connection",
+        "connection broken", "incompleteread", "timed out", "unexpected eof", "eof occurred in violation of protocol",
+        "errno 10050", "errno 10051", "errno 10053", "errno 10054", "errno 10060", "errno 10061", "errno 10065",
+        // the server had a temporary problem
+        "http error 500", "http error 502", "http error 503", "http error 504", "bad gateway",
+        "service unavailable", "gateway time-out", "gateway timeout"};
+    for (const char* s : kSigns)
+        if (t.find(s) != std::string::npos) return true;
+    return false;
+}
+
+int networkRetryDelay(int attempt) {
+    static const int kDelays[kNetworkRetries] = {3, 5, 10, 15, 20, 30, 30, 30, 30, 30};
+    return attempt >= 0 && attempt < kNetworkRetries ? kDelays[attempt] : -1;
+}
+
+std::string urlHost(const std::string& url) {
+    size_t start = url.find("://");
+    start = start == std::string::npos ? 0 : start + 3;
+    size_t end = url.find_first_of("/?#", start);
+    std::string host = toLower(url.substr(start, end == std::string::npos ? std::string::npos : end - start));
+    size_t at = host.rfind('@');
+    if (at != std::string::npos) host = host.substr(at + 1);
+    size_t colon = host.find(':');
+    if (colon != std::string::npos) host = host.substr(0, colon);
+    if (startsWith(host, "www.")) host = host.substr(4);
+    return host;
+}
+
 std::vector<JobStatus> listRecentJobs(size_t max) {
     std::vector<JobStatus> jobs;
     std::error_code ec;
@@ -288,6 +334,40 @@ bool JobRunner::runStep(const std::vector<std::string>& args,
     return exitCode == 0 && !cancelled_;
 }
 
+bool JobRunner::runStepRetrying(const std::vector<std::string>& args,
+                                const std::function<void(const std::string&)>& onLine, std::string& stderrOut,
+                                int& exitCode, const std::string& what) {
+    for (int attempt = 0;; ++attempt) {
+        if (runStep(args, onLine, stderrOut, exitCode)) return true;
+        if (cancelled_ || exitCode == -1 || !isNetworkError(stderrOut)) return false;
+        const int wait = networkRetryDelay(attempt);
+        if (wait < 0) {
+            log("The network still fails after " + std::to_string(kNetworkRetries) + " tries; giving up");
+            return false;
+        }
+        const std::string retry = "retry " + std::to_string(attempt + 1) + " of " + std::to_string(kNetworkRetries);
+        log("Network problem (" + lastErrorLine(stderrOut) + "); trying again in " + std::to_string(wait) + " s (" +
+            retry + ")");
+        for (int left = wait; left > 0 && !cancelled_; --left) {
+            status_.message = "Network problem: could not reach " + urlHost(req_.url) + ". Trying again in " +
+                              std::to_string(left) + " s (" + retry + ")...";
+            update();
+            for (int q = 0; q < 4 && !cancelled_; ++q) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+        if (cancelled_) return false;
+        status_.message = what + " (" + retry + ")...";
+        update();
+    }
+}
+
+// The final message when the network did not come back.
+static std::string networkFailText(const std::string& url, const std::string& details) {
+    return "Could not reach " + urlHost(url) +
+           ": the network connection failed and did not come back within about 3.5 minutes of trying. "
+           "Check the connection (or switch networks), then press Retry. Details: " +
+           details;
+}
+
 JobStatus JobRunner::run() {
     started_ = std::chrono::steady_clock::now();
     double tRead = 0, tDownload = 0, tConvert = 0;
@@ -342,8 +422,7 @@ JobStatus JobRunner::run() {
         fs::path handedOver = jobCookieFile(req_.id);
         if (fs::exists(handedOver, ec)) {
             fs::path cookies = tmp / "cookies.txt";
-            std::string mverr;
-            if (moveFile(handedOver, cookies, mverr)) {
+            if (fs::copy_file(handedOver, cookies, fs::copy_options::overwrite_existing, ec)) {
                 std::string text;
                 readTextFile(cookies, text);
                 int n = 0;
@@ -358,8 +437,15 @@ JobStatus JobRunner::run() {
             log("Using Edge's User-Agent: " + trim(ua));
             browserArgs.insert(browserArgs.end(), {"--user-agent", trim(ua)});
         }
-        fs::remove(jobUserAgentFile(req_.id), ec);
     }
+    // What the extension handed over is kept only if the job fails (for Retry).
+    struct HandoverCleanup {
+        const JobStatus& st;
+        std::string id;
+        ~HandoverCleanup() {
+            if (st.state != JobState::Failed) removeJobHandover(id);
+        }
+    } handoverCleanup{status_, req_.id};
 
     VideoInfo info;
     fs::path media;
@@ -407,7 +493,6 @@ JobStatus JobRunner::run() {
     {
         std::string handed;
         if (readTextFile(jobRumbleInfoFile(req_.id), handed)) {
-            fs::remove(jobRumbleInfoFile(req_.id), ec);
             std::string mediaUrl, perr;
             if (parseRumbleEmbedJson(handed, info, mediaUrl, perr, req_.video())) {
                 if (info.webpageUrl.empty()) info.webpageUrl = req_.url;
@@ -422,12 +507,13 @@ JobStatus JobRunner::run() {
                     " | Duration: " + formatDuration(info.duration));
                 log("Downloading directly from Rumble's video server: " + mediaUrl);
                 std::vector<std::string> a = {ytdlp, "--ignore-config", "--newline", "--color", "never",
-                                              "--no-mtime", "--retries", "10", "--progress-template",
+                                              "--no-mtime", "--retries", "10", "--retry-sleep", "http:exp=1:10",
+                                              "--progress-template",
                                               progressTemplate, "-o", pathToUtf8(tmp / "media.%(ext)s"), mediaUrl};
                 if (toPath(ffmpeg).is_absolute()) a.insert(a.begin() + 1, {"--ffmpeg-location", ffmpeg});
                 a.insert(a.begin() + 1, browserArgs.begin(), browserArgs.end());
                 const auto td = std::chrono::steady_clock::now();
-                ok = runStep(a, onDownloadLine, errText, code);
+                ok = runStepRetrying(a, onDownloadLine, errText, code, "Downloading");
                 tDownload = secondsSince(td);
                 fs::path unused;
                 findDownloaded(unused);
@@ -490,7 +576,7 @@ JobStatus JobRunner::run() {
             status_.percent = std::min(2.5, status_.percent + 0.1);
             update();
         };
-        ok = runStep(probeArgs, onProbeLine, errText, code);
+        ok = runStepRetrying(probeArgs, onProbeLine, errText, code, "Reading video page");
         // Sites behind Cloudflare sometimes refuse plain HTTP clients; yt-dlp can
         // present itself like a regular Chrome browser instead.
         bool impersonate = false;
@@ -527,6 +613,8 @@ JobStatus JobRunner::run() {
                 fail("YouTube asked to confirm this is not a bot. This happens now and then, mostly on shared or "
                      "cloud internet connections. Wait a while and try again, or use \"Update yt-dlp\". Details: " +
                      lastErrorLine(errText));
+            else if (isNetworkError(errText))
+                fail(networkFailText(req_.url, lastErrorLine(errText)));
             else if (errText.find("No video could be found") != std::string::npos)
                 fail("This X post has no video of its own. If it quotes or links to another post with the video, "
                      "open that post and middle-click its video.");
@@ -594,8 +682,8 @@ JobStatus JobRunner::run() {
 
         std::vector<std::string> dlArgs = {
             ytdlp, "--ignore-config", "--no-playlist", "--playlist-items", "1", "--newline", "--color", "never",
-            "--downloader", "m3u8:native", "--retries", "10",
-            "--fragment-retries", "10", "--no-mtime", "--write-thumbnail", "--progress-template", progressTemplate,
+            "--downloader", "m3u8:native", "--retries", "10", "--retry-sleep", "http:exp=1:10",
+            "--fragment-retries", "10", "--retry-sleep", "fragment:exp=1:10", "--no-mtime", "--write-thumbnail", "--progress-template", progressTemplate,
             "-o", pathToUtf8(tmp / "media.%(ext)s"), "-o", "thumbnail:" + pathToUtf8(tmp / "cover.%(ext)s"),
             "--load-info-json", pathToUtf8(infoFile)};
         dlArgs.insert(dlArgs.begin() + 1, formatArgs.begin(), formatArgs.end());
@@ -604,10 +692,12 @@ JobStatus JobRunner::run() {
         if (!deno.empty()) dlArgs.insert(dlArgs.begin() + 1, {"--js-runtimes", "deno:" + deno});
         dlArgs.insert(dlArgs.begin() + 1, browserArgs.begin(), browserArgs.end());
         const auto td = std::chrono::steady_clock::now();
-        ok = runStep(dlArgs, onDownloadLine, errText, code);
+        // (a download cut off by the network continues where it stopped)
+        ok = runStepRetrying(dlArgs, onDownloadLine, errText, code, "Downloading");
         tDownload = secondsSince(td);
         if (!ok) {
-            fail("Download failed. " + lastErrorLine(errText));
+            fail(isNetworkError(errText) ? networkFailText(req_.url, lastErrorLine(errText))
+                                         : "Download failed. " + lastErrorLine(errText));
             return status_;
         }
 

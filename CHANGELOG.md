@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.25
+
+- Automatic recovery from network problems (no connection, the site's name
+  cannot be looked up - e.g. while switching networks - connection refused,
+  reset or timed out, temporary server errors 500/502/503/504): reading
+  the video page and downloading are tried again after a pause, 10 times
+  over about 3.5 minutes, with a countdown in the progress window ("Network
+  problem: could not reach rumble.com. Trying again in 10 s (retry 3 of
+  10)..."). A download that is cut off continues where it stopped, and
+  yt-dlp now pauses between its own quick retries.
+- "Retry" button in the progress window after a failure: the same job
+  again (same settings and the same Edge cookies). Also a "Retry" button on
+  the "download failed" notification. "Try again" in the popup now keeps
+  the job's own speed.
+- If the network does not come back, the message says so plainly ("Could
+  not reach rumble.com: the network connection failed ...").
+
 ## 0.1.24
 
 - PodcastMP3.exe has the left / right balance slider too, in its own row
