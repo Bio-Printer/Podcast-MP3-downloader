@@ -448,6 +448,57 @@ std::string balanceText(double balance) {
     return std::string(balance > 0 ? "right " : "left ") + formatSpeed(1.0 + std::fabs(balance)) + "x louder";
 }
 
+std::string channelOnlyFilter(int side) {
+    return side == 0 ? "pan=stereo|c0=c0|c1=0*c1" : "pan=stereo|c0=0*c0|c1=c1";
+}
+
+const char* const kChannelLevelsFilter = "astats=measure_overall=none:measure_perchannel=RMS_level+Peak_level";
+
+static double parseDb(const std::string& s) {
+    std::string t = trim(s);
+    if (t.empty() || t.find("inf") != std::string::npos) return -200;
+    char* end = nullptr;
+    double v = std::strtod(t.c_str(), &end);
+    return end == t.c_str() ? -200 : std::max(-200.0, v);
+}
+
+std::vector<ChannelLevel> parseChannelLevels(const std::string& text) {
+    std::vector<ChannelLevel> out;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        size_t br = line.find("] ");
+        if (br != std::string::npos) line = line.substr(br + 2);
+        line = trim(line);
+        if (startsWith(line, "Channel:"))
+            out.push_back(ChannelLevel());
+        else if (!out.empty() && startsWith(line, "RMS level dB:"))
+            out.back().rmsDb = parseDb(line.substr(13));
+        else if (!out.empty() && startsWith(line, "Peak level dB:"))
+            out.back().peakDb = parseDb(line.substr(14));
+    }
+    return out;
+}
+
+std::string describeChannelLevels(const std::vector<ChannelLevel>& lv) {
+    if (lv.size() != 2) return "";
+    auto db = [](double v) { return v <= -199 ? std::string("silent") : std::to_string((int)std::lround(v)) + " dB"; };
+    std::string s = "Left " + db(lv[0].rmsDb) + ", Right " + db(lv[1].rmsDb);
+    const double kSilent = -70;  // (quieter than this is no usable sound)
+    bool leftSilent = lv[0].peakDb < kSilent, rightSilent = lv[1].peakDb < kSilent;
+    if (leftSilent && rightSilent)
+        s += " - both channels are silent";
+    else if (leftSilent || rightSilent)
+        s += std::string(" - the ") + (rightSilent ? "RIGHT" : "LEFT") + " channel has no sound";
+    else if (std::fabs(lv[0].rmsDb - lv[1].rmsDb) >= 10)
+        s += std::string(" - the ") + (lv[1].rmsDb < lv[0].rmsDb ? "right" : "left") + " channel is " +
+             std::to_string((int)std::lround(std::fabs(lv[0].rmsDb - lv[1].rmsDb))) + " dB quieter";
+    return s;
+}
+
 std::string audioFilter(double speed, const std::string& engine, double volume, double balance) {
     std::string chain = tempoFilter(speed, engine);
     double peak = 1.0;  // the biggest gain any channel gets

@@ -32,6 +32,10 @@ input[type="range"] { width: 100%; margin: 6px 0 2px; accent-color: var(--accent
 .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
 .scale .linkish { border: 0; background: none; padding: 0; font: inherit; color: var(--muted); cursor: pointer; text-decoration: underline dotted; }
 .scale .linkish:hover { color: var(--fg); }
+.check { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; margin-top: 10px; cursor: pointer; }
+.check input { margin: 0; accent-color: var(--accent); }
+.check .name { white-space: nowrap; }
+.check .muted { flex-basis: 100%; padding-left: 19px; color: var(--muted); font-size: 11.5px; }
 select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--fg); }
 button.primary { width: 100%; padding: 9px; border: 0; border-radius: 7px; background: var(--accent); color: var(--accent-fg);
                  font: inherit; font-weight: 600; cursor: pointer; }

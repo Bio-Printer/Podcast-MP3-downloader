@@ -137,7 +137,8 @@ std::string extensionVersionOnDisk() {
 // ---- launching ---------------------------------------------------------
 
 bool launchJobProcess(const std::string& jobId, const std::string& url, double speed, int bitrate, double volume,
-                      const std::string& format, std::string& err, double speed2, double speed3, double balance) {
+                      const std::string& format, std::string& err, double speed2, double speed3, double balance,
+                      bool channelDebug) {
     fs::path dir = executableDir();
     std::error_code ec;
     std::vector<std::string> args;
@@ -149,6 +150,7 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
         if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
         if (speed3 > 0) args.insert(args.end(), {"--speed3", formatSpeed(speed3)});
         if (balance != 0) args.insert(args.end(), {"--balance", formatSpeed(balance)});
+        if (channelDebug) args.push_back("--channel-debug");
         return spawnDetached(args, err, false);
     }
     fs::path host = dir / L"podcastmp3-host.exe";
@@ -160,6 +162,7 @@ bool launchJobProcess(const std::string& jobId, const std::string& url, double s
     if (speed2 > 0) args.insert(args.end(), {"--speed2", formatSpeed(speed2)});
     if (speed3 > 0) args.insert(args.end(), {"--speed3", formatSpeed(speed3)});
     if (balance != 0) args.insert(args.end(), {"--balance", formatSpeed(balance)});
+    if (channelDebug) args.push_back("--channel-debug");
     return spawnDetached(args, err, true);
 }
 
@@ -362,6 +365,7 @@ std::string handleHostRequest(const std::string& requestJson) {
                 check.bitrateKbps = bitrate;
                 if (req.contains("volume") && req["volume"].is_number()) check.volume = req["volume"].get<double>();
                 if (req.contains("balance") && req["balance"].is_number()) check.balance = req["balance"].get<double>();
+                check.channelDebug = req.value("channelDebug", false) == true;
                 normalizeSettings(check);
                 // The extension names the job itself, so that if it has to
                 // send the same start again (Edge was closed mid-way), the
@@ -386,6 +390,7 @@ std::string handleHostRequest(const std::string& requestJson) {
                 st.bitrateKbps = check.bitrateKbps;
                 st.volume = check.volume;
                 st.balance = check.balance;
+                st.channelDebug = check.channelDebug && st.format == "mp3";
                 st.format = normalizeFormat(req.value("format", "mp3"));
                 // Two-speed MP3 job: a second speed (one download, two MP3 files).
                 // ... or three ("All 3"): speed3.
@@ -420,7 +425,7 @@ std::string handleHostRequest(const std::string& requestJson) {
                     writeTextFileAtomic(jobUserAgentFile(st.id), req["userAgent"].get<std::string>());
                 std::string err;
                 if (launchJobProcess(st.id, url, check.speed, check.bitrateKbps, check.volume, st.format, err, st.speed2, st.speed3,
-                                     check.balance)) {
+                                     check.balance, st.channelDebug)) {
                     reply["ok"] = true;
                     reply["jobId"] = st.id;
                     reply["job"] = jobToJson(st);

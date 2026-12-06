@@ -77,6 +77,7 @@ enum CtlId {
     IDC_BALANCE,
     IDC_BALANCE_VALUE,
     IDC_BALANCE_EVEN,
+    IDC_CHANNEL_DEBUG,
 };
 
 const UINT_PTR kAutoCloseTimer = 1;
@@ -261,6 +262,7 @@ void layoutMain() {
     y += rowH + 14;
     move(IDC_DOWNLOAD, x2, y, 150, 30);
     move(IDC_CANCEL, x2 + 160, y, 90, 30);
+    move(IDC_CHANNEL_DEBUG, x2 + 270, y + 6, 170, 20);
     y += 30 + 12;
     move(IDC_PROGRESS, m, y, w - 2 * m, 18);
     y += 18 + 6;
@@ -384,6 +386,7 @@ void onDownloadClicked() {
     s.bitrateKbps = comboBitrate();
     s.volume = comboVolume();
     s.balance = sliderBalance();
+    s.channelDebug = SendMessageW(ctl(IDC_CHANNEL_DEBUG), BM_GETCHECK, 0, 0) == BST_CHECKED;
     std::string folder = trim(getText(IDC_FOLDER));
     if (!folder.empty()) s.outputDir = folder;
     saveSettings(s);
@@ -495,6 +498,8 @@ void createMainControls() {
     add(L"STATIC", L"Even", SS_NOPREFIX, IDC_BALANCE_VALUE);
     add(L"BUTTON", L"Even", WS_TABSTOP | BS_PUSHBUTTON, IDC_BALANCE_EVEN);
     setBalance(s.balance);
+    add(L"BUTTON", L"Audio channel debug", WS_TABSTOP | BS_AUTOCHECKBOX, IDC_CHANNEL_DEBUG);
+    SendMessageW(ctl(IDC_CHANNEL_DEBUG), BM_SETCHECK, s.channelDebug ? BST_CHECKED : BST_UNCHECKED, 0);
     add(L"STATIC", L"Save MP3 in:", 0, IDC_LBL_FOLDER);
     add(L"EDIT", W(s.outputDir), WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, IDC_FOLDER);
     add(L"BUTTON", L"Browse...", WS_TABSTOP | BS_PUSHBUTTON, IDC_BROWSE);
@@ -740,6 +745,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         if (!volume.empty()) s.volume = std::atof(volume.c_str());
         std::string balance = argValue(args, "--balance");
         s.balance = balance.empty() ? 0 : std::atof(balance.c_str());
+        s.channelDebug = std::find(args.begin(), args.end(), std::string("--channel-debug")) != args.end();
         normalizeSettings(s);
         g.request = requestFromSettings(s, url);
         g.request.id = jobId;

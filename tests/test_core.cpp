@@ -226,6 +226,37 @@ static void testClientJobIds() {
     CHECK(!validClientJobId("short"));
 }
 
+static void testChannelDebug() {
+    CHECK_EQ(channelOnlyFilter(0), std::string("pan=stereo|c0=c0|c1=0*c1"));
+    CHECK_EQ(channelOnlyFilter(1), std::string("pan=stereo|c0=0*c0|c1=c1"));
+    const std::string out =
+        "[Parsed_astats_0 @ 0x55] Channel: 1\n[Parsed_astats_0 @ 0x55] Peak level dB: -26.72\n"
+        "[Parsed_astats_0 @ 0x55] RMS level dB: -33.38\n[Parsed_astats_0 @ 0x55] Channel: 2\n"
+        "[Parsed_astats_0 @ 0x55] Peak level dB: -inf\r\n[Parsed_astats_0 @ 0x55] RMS level dB: -inf\n";
+    auto lv = parseChannelLevels(out);
+    CHECK_EQ(lv.size(), (size_t)2);
+    CHECK_EQ(lv[0].rmsDb, -33.38);
+    CHECK_EQ(lv[1].peakDb, -200.0);
+    CHECK_EQ(describeChannelLevels(lv), std::string("Left -33 dB, Right silent - the RIGHT channel has no sound"));
+    lv[1] = {-50.2, -40};
+    CHECK_EQ(describeChannelLevels(lv), std::string("Left -33 dB, Right -50 dB - the right channel is 17 dB quieter"));
+    lv[1] = {-30.4, -20};
+    CHECK_EQ(describeChannelLevels(lv), std::string("Left -33 dB, Right -30 dB"));
+    CHECK_EQ(describeChannelLevels({}), std::string(""));
+    Settings s;
+    CHECK(!s.channelDebug);
+    applySettingsJson(s, R"({"channelDebug": true})");
+    CHECK(s.channelDebug);
+    CHECK(settingsToJson(s).find("\"channelDebug\": true") != std::string::npos);
+    JobStatus j, r;
+    j.id = "20261206-120000-abcdef";
+    j.channelDebug = true;
+    j.channelLevels = "Left -33 dB, Right -30 dB";
+    CHECK(jobStatusFromJson(jobStatusToJson(j), r));
+    CHECK(r.channelDebug);
+    CHECK_EQ(r.channelLevels, j.channelLevels);
+}
+
 static void testNetworkErrors() {
     // The error from a network switch on Windows (name lookup failed).
     CHECK(isNetworkError("ERROR: [RumbleEmbed] v7h4xv4: Unable to download JSON metadata: HTTPSConnection("
@@ -502,6 +533,7 @@ static void testUpdater() {
 }
 
 int main() {
+    testChannelDebug();
     testNetworkErrors();
     testClientJobIds();
     testSanitize();

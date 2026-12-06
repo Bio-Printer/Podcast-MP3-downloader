@@ -54,6 +54,8 @@ std::string jobStatusToJson(const JobStatus& s) {
               {"bitrateKbps", s.bitrateKbps},
               {"volume", s.volume},
               {"balance", s.balance},
+              {"channelDebug", s.channelDebug},
+              {"channelLevels", s.channelLevels},
               {"duration", s.duration},
               {"started", s.started},
               {"finished", s.finished},
@@ -82,6 +84,8 @@ bool jobStatusFromJson(const std::string& text, JobStatus& s) {
     s.bitrateKbps = j.value("bitrateKbps", 192);
     s.volume = j.value("volume", 1.0);
     s.balance = j.value("balance", 0.0);
+    s.channelDebug = j.value("channelDebug", false);
+    s.channelLevels = j.value("channelLevels", "");
     s.duration = j.value("duration", 0.0);
     s.started = j.value("started", "");
     s.finished = j.value("finished", "");
@@ -107,6 +111,7 @@ JobRequest requestFromSettings(const Settings& s, const std::string& url) {
     r.bitrateKbps = s.bitrateKbps;
     r.volume = s.volume;
     r.balance = s.balance;
+    r.channelDebug = s.channelDebug;
     r.outputDir = s.outputDir;
     r.tempoEngine = s.tempoEngine;
     r.fileNameTemplate = s.fileNameTemplate;
@@ -203,6 +208,7 @@ JobRunner::JobRunner(JobRequest req, UpdateFn onUpdate, LogFn onLog)
     status_.bitrateKbps = req_.bitrateKbps;
     status_.volume = req_.volume;
     status_.balance = req_.balance;
+    status_.channelDebug = req_.channelDebug && !req_.video();
     status_.version = PMP3_VERSION_FULL;
     req_.format = normalizeFormat(req_.format);
     status_.format = req_.format;
@@ -373,7 +379,7 @@ JobStatus JobRunner::run() {
     double tRead = 0, tDownload = 0, tConvert = 0;
     status_.started = nowLocalString();
     log(std::string(PMP3_PRODUCT_NAME " v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME " - job " + req_.id);
-    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x" + (req_.speed2 > 0 ? " and " + formatSpeed(req_.speed2) + "x" : std::string()) + (req_.speed3 > 0 ? " and " + formatSpeed(req_.speed3) + "x" : std::string()) + "  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  balance " + balanceText(req_.balance) + "  output " + req_.outputDir);
+    log("URL: " + req_.url + "  " + (req_.video() ? "MP4 video" : "MP3 audio") + "  speed " + formatSpeed(req_.speed) + "x" + (req_.speed2 > 0 ? " and " + formatSpeed(req_.speed2) + "x" : std::string()) + (req_.speed3 > 0 ? " and " + formatSpeed(req_.speed3) + "x" : std::string()) + "  " + std::to_string(req_.bitrateKbps) + " kbps  volume " + formatSpeed(req_.volume) + "x  balance " + balanceText(req_.balance) + (req_.channelDebug && !req_.video() ? "  channel debug on" : "") + "  output " + req_.outputDir);
 
     // Lets the browser extension cancel us by creating <id>.cancel.
     std::atomic<bool> watching{true};
@@ -860,6 +866,46 @@ JobStatus JobRunner::run() {
         }
         log("Saved " + pathToUtf8(finalPath));
         savedFiles.push_back(finalPath);
+
+        // ---- Audio channel debug: a copy with only the left, and one with
+        // only the right channel's sound (each in its own ear).
+        if (status_.channelDebug) {
+            for (int side = 0; side < 2; ++side) {
+                const char* name = side == 0 ? "LEFT" : "RIGHT";
+                status_.message = std::string("Saving the ") + name + " channel test file" +
+                                  (speeds.size() > 1 ? " at " + formatSpeed(sp) + "x" : std::string()) + "...";
+                update();
+                fs::path stem = finalPath.parent_path() / finalPath.stem();
+                fs::path dbgPath = uniquePath(fs::path(stem.native() + toPath(std::string(" [") + name + " only].mp3").native()));
+                fs::path dbgTmp = tmp / toPath(std::string("channel-") + name + ".mp3");
+                std::vector<std::string> a = {
+                    ffmpeg, "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i", pathToUtf8(finalPath),
+                    "-map", "0:a:0", "-map", "0:v?", "-map_metadata", "0", "-c:v", "copy",
+                    "-af", channelOnlyFilter(side), "-c:a", "libmp3lame", "-b:a", std::to_string(req_.bitrateKbps) + "k",
+                    "-ar", "44100", "-ac", "2", "-metadata", "title=" + info.title + " [" + name + " only]",
+                    "-id3v2_version", "3", "-write_id3v1", "1", pathToUtf8(dbgTmp)};
+                std::string dbgErr;
+                if (!runStep(a, nullptr, errText, code) || !moveFile(dbgTmp, dbgPath, dbgErr)) {
+                    if (cancelled_) {
+                        fail("Cancelled");
+                        return status_;
+                    }
+                    log(std::string("Could not save the ") + name + " channel test file: " +
+                        (dbgErr.empty() ? lastErrorLine(errText) : dbgErr));
+                    continue;
+                }
+                log("Saved " + pathToUtf8(dbgPath));
+            }
+            if (si == 0) {
+                // How loud each channel of the normal file is (measured once).
+                runStep({ffmpeg, "-hide_banner", "-nostdin", "-i", pathToUtf8(finalPath), "-af", kChannelLevelsFilter,
+                         "-f", "null", "-"},
+                        nullptr, errText, code);
+                status_.channelLevels = describeChannelLevels(parseChannelLevels(errText));
+                log("Channel loudness (average): " +
+                    (status_.channelLevels.empty() ? std::string("could not be measured") : status_.channelLevels));
+            }
+        }
         savedParts.push_back(outDuration > 0 ? formatDuration(outDuration) + " at " + formatSpeed(sp) + "x"
                                              : formatSpeed(sp) + "x");
     }
@@ -878,6 +924,9 @@ JobStatus JobRunner::run() {
             parts += (i == 0 ? "" : i + 1 == savedParts.size() ? " and " : ", ") + savedParts[i];
         status_.message = "Saved " + std::to_string(savedFiles.size()) + " MP3s: " + parts;
     }
+    if (status_.channelDebug)
+        status_.message += " + LEFT / RIGHT test files" +
+                           (status_.channelLevels.empty() ? std::string() : ". " + status_.channelLevels);
     status_.finished = nowLocalString();
     {
         double mediaBytes = (double)fs::file_size(media, ec);

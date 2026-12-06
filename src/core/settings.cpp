@@ -110,6 +110,7 @@ std::string settingsToJson(const Settings& s) {
     json j = {{"outputDir", s.outputDir},           {"speed", s.speed},
               {"bitrateKbps", s.bitrateKbps},       {"volume", s.volume},
               {"balance", s.balance},
+              {"channelDebug", s.channelDebug},
               {"tempoEngine", s.tempoEngine},
               {"fileNameTemplate", s.fileNameTemplate}, {"autoCloseSeconds", s.autoCloseSeconds}};
     return j.dump(2);
@@ -123,6 +124,7 @@ void applySettingsJson(Settings& s, const std::string& text) {
     if (j.contains("bitrateKbps") && j["bitrateKbps"].is_number()) s.bitrateKbps = j["bitrateKbps"].get<int>();
     if (j.contains("volume") && j["volume"].is_number()) s.volume = j["volume"].get<double>();
     if (j.contains("balance") && j["balance"].is_number()) s.balance = j["balance"].get<double>();
+    if (j.contains("channelDebug") && j["channelDebug"].is_boolean()) s.channelDebug = j["channelDebug"].get<bool>();
     if (j.contains("tempoEngine") && j["tempoEngine"].is_string())
         s.tempoEngine = j["tempoEngine"].get<std::string>();
     if (j.contains("fileNameTemplate") && j["fileNameTemplate"].is_string())

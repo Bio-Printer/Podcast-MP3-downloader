@@ -48,6 +48,10 @@
            aria-label="Left / right balance" title="Make one side louder than the other. Double-click to set it even again.">
     <datalist id="balanceMarks"><option value="0"></option></datalist>
     <div class="scale"><span>Left 4x louder</span><button type="button" id="balanceEven" class="linkish">Even</button><span>Right 4x louder</span></div>
+    <label class="check" title="Also save a copy with only the LEFT channel's sound and one with only the RIGHT channel's sound (each in its own ear), and measure how loud each channel is. For checking that both channels work.">
+      <input type="checkbox" id="channelDebug"><span class="name">Audio channel debug</span>
+      <span class="muted">Also saves a [LEFT only] and a [RIGHT only] MP3 and measures each channel</span>
+    </label>
   </section>
 
   <section class="row">

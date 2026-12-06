@@ -15,6 +15,9 @@ struct Settings {
     // Left/right balance: 0 = even; > 0 the right side is (1 + balance) times
     // as loud as the left; < 0 the left side is (1 - balance) times as loud.
     double balance = 0;
+    // Audio channel debug: also save a "[LEFT only]" and a "[RIGHT only]"
+    // copy of each MP3 and measure how loud each channel is.
+    bool channelDebug = false;
     std::string tempoEngine = "rubberband";  // "rubberband" or "atempo"
     // Placeholders: {title} {channel} {date} {speed} {speedtag} {id}
     std::string fileNameTemplate = "{date} {speed}x {title}";

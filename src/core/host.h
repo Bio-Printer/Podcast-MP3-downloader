@@ -38,7 +38,7 @@ std::string extensionVersionOnDisk();  // "version" + "version_name" of extensio
 // Starts a job in its own process (GUI window on Windows).
 bool launchJobProcess(const std::string& jobId, const std::string& url, double speed, int bitrate, double volume,
                       const std::string& format, std::string& err, double speed2 = 0, double speed3 = 0,
-                      double balance = 0);
+                      double balance = 0, bool channelDebug = false);
 
 // A job id the extension chose itself ("20261203-142233-ab12cd"): letters,
 // digits and "-" only, so it is safe as a file name.

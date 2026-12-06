@@ -5,7 +5,7 @@ importScripts("sites.js");
 
 const HOST = "com.bioprinter.podcastmp3";
 const NOTIFY_SECONDS = 30; // how long the "MP3 ready" notification stays on screen
-const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0 };
+const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0, channelDebug: false };
 const MANIFEST = chrome.runtime.getManifest();
 const MY_VERSION = MANIFEST.version_name || MANIFEST.version;
 
@@ -32,6 +32,7 @@ async function prefs() {
     bitrateKbps: Number(p.bitrateKbps) || 192,
     volume: Number(p.volume) || 1.25,
     balance: Number(p.balance) || 0,
+    channelDebug: p.channelDebug === true,
   };
 }
 
@@ -268,6 +269,7 @@ async function startJob(url, title, format, speeds, jobId) {
     cmd: "start", jobId, url, title, speed, bitrateKbps: p.bitrateKbps,
     volume: p.volume, balance: p.balance, format,
   };
+  if (p.channelDebug && format === "mp3") msg.channelDebug = true;
   if (two) msg.speed2 = two[1];
   if (two && two[2]) msg.speed3 = two[2];
   const site = PMP3Sites.siteForUrl(url);
@@ -390,7 +392,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         break;
       }
       case "sendTab": {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        // (the popup sends its tab along; look it up only if it did not)
+        const tab = msg.tab && msg.tab.url ? msg.tab : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
         sendResponse(await sendTab(tab, msg.format, msg.speeds));
         break;
       }

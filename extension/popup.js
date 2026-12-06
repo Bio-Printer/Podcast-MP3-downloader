@@ -3,7 +3,7 @@
 "use strict";
 
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 2.5];
-const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0 };
+const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0, channelDebug: false };
 const manifest = chrome.runtime.getManifest();
 const myVersion = manifest.version_name || manifest.version;
 const $ = (id) => document.getElementById(id);
@@ -53,6 +53,7 @@ async function renderSpeeds() {
   showVolume(p.volume);
   $("balance").value = String(Number(p.balance) || 0);
   showBalance(Number(p.balance) || 0);
+  $("channelDebug").checked = p.channelDebug === true;
 }
 
 // Small "both" buttons centered over the gap between two neighbouring speed
@@ -163,6 +164,11 @@ $("balance").addEventListener("input", () => showBalance($("balance").value));
 $("balance").addEventListener("change", () => saveBalance(Number($("balance").value)));
 $("balance").addEventListener("dblclick", () => saveBalance(0));
 $("balanceEven").addEventListener("click", () => saveBalance(0));
+$("channelDebug").addEventListener("change", async () => {
+  const on = $("channelDebug").checked;
+  await chrome.storage.local.set({ channelDebug: on });
+  native({ cmd: "setSettings", settings: { channelDebug: on } });
+});
 
 $("bitrate").addEventListener("change", async () => {
   const v = Number($("bitrate").value);
@@ -248,9 +254,17 @@ async function refreshJobs() {
   refreshTimer = setTimeout(refreshJobs, active ? 1000 : 4000);
 }
 
+// The tab this popup belongs to, noted when the popup opens: the click then
+// carries it along, so closing the tab right after clicking cannot make the
+// extension pick another tab (or none).
+const myTab = chrome.tabs
+  .query({ active: true, currentWindow: true })
+  .then(([t]) => (t && /^https?:/i.test(t.url || "") ? { id: t.id, url: t.url, title: t.title || "" } : null))
+  .catch(() => null);
+
 async function sendTab(format, speeds) {
   notice("Starting...", true);
-  const reply = await bg({ type: "sendTab", format, speeds });
+  const reply = await bg({ type: "sendTab", format, speeds, tab: await myTab });
   if (!reply.ok) notice(escapeHtml(reply.error || "Could not start"));
   else if (reply.choosing) {
     // The chooser is on the page; get out of its way.

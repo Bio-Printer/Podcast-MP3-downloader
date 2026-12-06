@@ -435,7 +435,12 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   await tab2.bringToFront();
   const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
   const before = mp3s().length;
-  popup.evaluate(() => chrome.runtime.sendMessage({ type: "sendTab" })).catch(() => {});
+  // (the real popup notes its tab when it opens and sends it with the click)
+  const t2 = await popup.evaluate(() => new Promise((r) => chrome.tabs.query({ active: true }, (ts) => {
+    const t = ts.find((x) => /v6test/.test(x.url));
+    r({ id: t.id, url: t.url, title: t.title });
+  })));
+  popup.evaluate((tab) => chrome.runtime.sendMessage({ type: "sendTab", tab }), t2).catch(() => {});
   await tab2.close();
   let now = mp3s();
   for (let i = 0; i < 240 && now.length < before + 1; i++) {
@@ -492,6 +497,35 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   const st = allJobs().find((j) => j.id === r.jobId);
   console.log("retried job ->", st.state, st.message);
   if (st.state !== "done" || st.speed !== 1.25) fail("retried job did not finish at 1.25x");
+}
+
+// 6k. "Audio channel debug": the normal MP3 plus a [LEFT only] and a
+// [RIGHT only] copy, and each channel's loudness in the job's message.
+{
+  await page.goto(`${base}/v6test-episode-7.html`);
+  await page.bringToFront();
+  await popup.reload();
+  await popup.waitForTimeout(1000);
+  await popup.click("#channelDebug");
+  const stored = await popup.evaluate(() => chrome.storage.local.get("channelDebug"));
+  if (stored.channelDebug !== true) fail("channel debug checkbox did not save");
+  await popup.screenshot({ path: path.join(shots, "9-popup-channel-debug.png") });
+  const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
+  const before = mp3s().length;
+  await popup.click("#sendTab");
+  let now = mp3s();
+  for (let i = 0; i < 240 && now.length < before + 3; i++) {
+    await page.waitForTimeout(500);
+    now = mp3s();
+  }
+  await page.waitForTimeout(1500);
+  const job = allJobs().pop();
+  const dbg = now.filter((n) => /\[(LEFT|RIGHT) only\]\.mp3$/.test(n));
+  console.log("channel debug ->", now.length - before, "new MP3s:", dbg, "| job:", job.message);
+  if (now.length !== before + 3 || dbg.length !== 2 || !/Left -?\d+ dB, Right -?\d+ dB/.test(job.message))
+    fail("channel debug did not make the LEFT / RIGHT files");
+  await popup.click("#channelDebug");
+  if ((await popup.evaluate(() => chrome.storage.local.get("channelDebug"))).channelDebug !== false) fail("could not switch channel debug off");
 }
 
 // A video page that stays open while the extension updates itself (step 8).

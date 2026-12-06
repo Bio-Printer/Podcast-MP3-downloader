@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.26
+
+- "Audio channel debug" check box (popup, under the balance slider, and
+  PodcastMP3.exe, next to Download MP3; off by default). When it is ticked,
+  each MP3 is saved as usual plus two test copies next to it:
+  "... [LEFT only].mp3" (only the left channel's sound, in the left ear;
+  the right ear silent) and "... [RIGHT only].mp3" (the other way round).
+  The job also measures how loud each channel is and says so in its message
+  and notification, e.g. "Left -27 dB, Right -27 dB", with a warning such as
+  "the RIGHT channel has no sound" or "the right channel is 17 dB quieter".
+  MP3 only. Command line: --channel-debug
+- The popup now sends the tab it was opened on with the click, so closing
+  the tab immediately after clicking can never start the wrong tab (or none).
+
 ## 0.1.25
 
 - Automatic recovery from network problems (no connection, the site's name

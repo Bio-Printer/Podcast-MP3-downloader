@@ -89,6 +89,19 @@ std::string audioFilter(double speed, const std::string& engine, double volume, 
 std::string balanceFilter(double balance);
 // "even", "right 1.5x louder", "left 2x louder"
 std::string balanceText(double balance);
+
+// Audio channel debug. side 0 = left, 1 = right: the filter that keeps only
+// that channel's sound (in its own ear; the other ear silent).
+std::string channelOnlyFilter(int side);
+// The ffmpeg filter that measures each channel's loudness, and its result.
+extern const char* const kChannelLevelsFilter;
+struct ChannelLevel {
+    double rmsDb = -200, peakDb = -200;  // -200 = silent ("-inf")
+};
+std::vector<ChannelLevel> parseChannelLevels(const std::string& ffmpegStderr);
+// "Left -33 dB, Right -27 dB" plus a warning when one side is silent or
+// much quieter than the other ("" if there are not 2 channels).
+std::string describeChannelLevels(const std::vector<ChannelLevel>& levels);
 // ffmpeg -vf for MP4 output: the picture sped up to match the sound. "" at 1x.
 std::string videoFilter(double speed);
 // yt-dlp format choice for MP4 output: picture up to 720p (H.264 preferred) plus the best sound.

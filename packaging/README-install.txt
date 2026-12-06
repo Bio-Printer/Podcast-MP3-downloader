@@ -34,6 +34,12 @@ USING IT
   the volume boost (slider, 1x ... 2x, default 1.25x), the left / right
   balance (slider: make the left or right side up to 4x louder; "Even"
   sets it back) and quality. Your choices are remembered.
+- AUDIO CHANNEL DEBUG (check box, off by default): also saves a
+  "[LEFT only]" and a "[RIGHT only]" copy of each MP3 - each with just that
+  channel's sound, in its own ear - and shows how loud each channel is
+  (e.g. "Left -27 dB, Right silent - the RIGHT channel has no sound").
+  If the RIGHT copy is silent, the video itself has no sound on the right;
+  if it has sound but you do not hear it, check the right earphone/speaker.
 - After clicking "Download MP3 of this tab", wait for "Started - you can
   close this tab or window now" (a split second). Even if you close it
   sooner, the download is not lost: it starts the next time Edge starts.
