@@ -200,6 +200,7 @@ async function showVersions() {
     (ping.builder ? ` · <b>${escapeHtml(ping.builder)}</b> ` : " ") +
     (match ? '<span class="ok">✓ matched</span>' : '<span class="bad">⚠ different version</span>') +
     (ping.ytdlp ? `<br>yt-dlp ${escapeHtml(ping.ytdlp)}` : "");
+  v.title = v.innerText; // (the box has a fixed height; the full text on hover)
   if (ping.reloading) {
     notice(`New extension files found on disk (v${escapeHtml(ping.extensionOnDisk)}). Reloading the extension now - reopen this popup in a moment.`);
   } else if (ping.versionMismatch) {

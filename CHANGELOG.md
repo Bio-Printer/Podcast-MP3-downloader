@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.27
+
+- The popup's download buttons no longer jump down just after the popup
+  opens. The version lines at the top always take the same space (they are
+  filled in a moment later), the speed buttons' row keeps its height while
+  it is being filled in, and messages ("Starting...", "Started", errors,
+  the update progress) now appear below the download buttons instead of
+  above them.
+
 ## 0.1.26
 
 - "Audio channel debug" check box (popup, under the balance slider, and

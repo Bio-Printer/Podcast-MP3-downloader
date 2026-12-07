@@ -10,16 +10,10 @@
     <img src="icons/icon32.png" alt="" width="28" height="28">
     <div class="grow">
       <h1>Podcast MP3 Downloader</h1>
-      <div id="versions" class="versions">Extension v<span id="extVersion"></span></div>
+      <div id="versions" class="versions">Extension v<span id="extVersion"></span><br>Helper: checking...</div>
     </div>
     <button id="update" class="update" title="Update Podcast MP3 Downloader and its tools (yt-dlp, deno, ffmpeg) to the newest versions. The extension reloads itself if it was updated.">⟳ Update</button>
   </header>
-
-  <div id="notice" class="notice" hidden></div>
-  <div id="updateBox" class="updatebox" hidden>
-    <div id="updateStep" class="step"></div>
-    <ul id="updateLines"></ul>
-  </div>
 
   <section>
     <div class="label">Playback speed (MP3 and MP4)</div>
@@ -67,6 +61,14 @@
   <div class="hintrow">
     <p class="hint">Or <b>middle-click</b> any video on Rumble, YouTube, X or Telegram (also embedded).</p>
     <button id="sendTabVideo" class="secondary" title="Download the video itself as an MP4, with the same speed and volume boost (picture up to 720p)">Download MP4 video</button>
+  </div>
+
+  <!-- Messages appear here, below the buttons, so nothing above the
+       download buttons changes size and the buttons never move. -->
+  <div id="notice" class="notice" hidden></div>
+  <div id="updateBox" class="updatebox" hidden>
+    <div id="updateStep" class="step"></div>
+    <ul id="updateLines"></ul>
   </div>
 
   <section>

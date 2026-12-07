@@ -402,10 +402,24 @@ if (!/🎬/.test(mp4Line)) fail("popup does not mark the MP4 job");
   const stored = await popup.evaluate(() => chrome.storage.local.get("balance"));
   console.log("balance slider ->", label, JSON.stringify(stored));
   if (label !== "Right 2x louder" || stored.balance !== 1) fail("balance slider did not save");
+  // The download button must not move while the popup fills itself in:
+  // same place as in the bare page (as it looks the instant it opens, before
+  // any script has run), after loading, and with the "Started" message.
+  const btnTop = (p) => p.evaluate(() => Math.round(document.getElementById("sendTab").getBoundingClientRect().top));
+  const bare = await context.newPage();
+  await bare.setViewportSize(popup.viewportSize() || { width: 400, height: 700 });
+  // (from disk, where its script cannot reach the extension and stops at once)
+  await bare.goto("file://" + path.join(ext, "popup.html"));
+  const topBare = await btnTop(bare);
+  await bare.close();
+  const topLoaded = await btnTop(popup);
   const mp3s = () => fs.readdirSync(outDir).filter((n) => n.endsWith(".mp3"));
   const before = mp3s().length;
   await popup.click("#sendTab");
   await popup.waitForTimeout(800);
+  const topStarted = await btnTop(popup);
+  console.log("download button top: just opened", topBare, "| loaded", topLoaded, "| with 'Started' message", topStarted);
+  if (topBare !== topLoaded || topLoaded !== topStarted) fail("the download button moves while the popup fills in");
   const startedNote = await popup.textContent("#notice");
   await popup.screenshot({ path: path.join(shots, "8-popup-balance.png") });
   console.log("popup after click:", startedNote);
