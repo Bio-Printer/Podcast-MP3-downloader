@@ -211,6 +211,37 @@ const picked = fs.readdirSync(path.join(home, ".local/share/podcastmp3/jobs")).f
 console.log("picked ->", picked.url, "outline on:", await page.evaluate(() => [...document.querySelectorAll("iframe")].map((f) => f.style.outline || "-")));
 if (picked.url !== "https://www.youtube.com/watch?v=aaaaaaaaaaa") fail("chooser did not download the selected video");
 
+// 6b2. A page whose main video is a big BitChute player, with a small YouTube
+// player lower down (beforeitsnews.com): the chooser offers all of them,
+// biggest first - BitChute - plus a big player from a site we do not know;
+// the advert is left out. Picking the first downloads the BitChute video.
+{
+  if (!fs.existsSync(path.join(siteDir, "bitchute-article.html")))
+    execFileSync("bash", ["-c", `sed -n '/^cat > bitchute-article.html/,/^HTML$/p' tests/make_test_site.sh | sed '1d;$d' > "${siteDir}/bitchute-article.html"`]);
+  await page.goto(`${base}/bitchute-article.html`);
+  await page.bringToFront();
+  const r = await popup.evaluate(() => new Promise((res) => chrome.runtime.sendMessage({ type: "sendTab" }, res)));
+  await page.waitForTimeout(800);
+  const opts = await page.evaluate(() => {
+    const root = document.getElementById("pmp3-chooser");
+    return root ? [...root.shadowRoot.querySelectorAll("li")].map((li) => li.textContent) : null;
+  });
+  console.log("BitChute page ->", JSON.stringify(r), JSON.stringify(opts));
+  if (!r.choosing || r.count !== 3 || !opts || !/BitChute.*640x360.*largest/.test(opts[0]) || !/odysee\.com/.test(opts[1]) || !/YouTube/.test(opts[2]))
+    fail("BitChute page: expected a chooser with BitChute (largest), the other player and YouTube, no advert");
+  await page.screenshot({ path: path.join(shots, "5b-bitchute-chooser.png") });
+  const jd = path.join(home, ".local/share/podcastmp3/jobs");
+  const jobsNow = () => fs.readdirSync(jd).filter((f) => f.endsWith(".json"))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(jd, f), "utf8"))).sort((a, b) => a.id.localeCompare(b.id));
+  const jobsBefore = jobsNow().length;
+  await page.evaluate(() => document.getElementById("pmp3-chooser").shadowRoot.querySelector(".go").click());
+  await page.waitForTimeout(2500);
+  const last = jobsNow().pop();
+  console.log("picked ->", last.url, "| new jobs:", jobsNow().length - jobsBefore);
+  if (last.url !== "https://www.bitchute.com/video/2bMjvt8j5qjP/") fail("chooser did not start the BitChute video");
+  fs.writeFileSync(path.join(jd, last.id + ".cancel"), "cancel"); // (bitchute.com cannot be reached from the test machine)
+}
+
 // 6c. X and Telegram. Their pages are imitated (same structure as the real
 // sites) and served under the real addresses, so the real manifest matches.
 const fakeSites = {

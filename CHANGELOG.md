@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.28
+
+- BitChute support: players on bitchute.com and BitChute players embedded on
+  other sites (e.g. the reports on beforeitsnews.com), middle-click
+  included. Before, such a page's BitChute video was not seen at all, so the
+  toolbar button picked the only video it knew - a small YouTube player
+  further down the page.
+- Big video players from sites the extension does not know are now offered
+  too (in the chooser, biggest first) instead of being skipped; adverts are
+  left out. yt-dlp knows well over a thousand sites.
+- The chooser shows BitChute titles.
+
 ## 0.1.27
 
 - The popup's download buttons no longer jump down just after the popup

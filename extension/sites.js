@@ -1,4 +1,5 @@
-// Which pages and links count as "a video" on each supported site.
+// Which pages and links count as "a video" on each supported site
+// (Rumble, YouTube, X, BitChute, Telegram).
 // Adding a site means adding an entry here and its domains to manifest.json
 // (host_permissions + content_scripts.matches).
 /* exported PMP3Sites */
@@ -40,6 +41,13 @@ var PMP3Sites = (function () {
       },
     },
     {
+      name: "BitChute",
+      host: /(^|\.)bitchute\.com$/i,
+      // https://www.bitchute.com/video/2bMjvt8j5qjP/ and players embedded on
+      // other sites: https://www.bitchute.com/embed/2bMjvt8j5qjP
+      videoUrl: /^https?:\/\/((www|old)\.)?bitchute\.com\/(video|embed)\/[A-Za-z0-9_-]{6,}/i,
+    },
+    {
       name: "Telegram",
       host: /^(t\.me|telegram\.me)$/i,
       // https://t.me/channel/54104, t.me/s/channel/54104 (public channels only)
@@ -52,6 +60,23 @@ var PMP3Sites = (function () {
       },
     },
   ];
+
+  // A video player from a site not listed above (yt-dlp knows well over a
+  // thousand sites): a big, video-shaped <iframe> whose address looks like a
+  // player, and not an advert. Offered in the chooser, so a page's main video
+  // is never skipped just because its site is not one of ours.
+  const AD_HOSTS = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|google\.com|googletagmanager\.com|amazon-adsystem\.com|adnxs\.com|taboola\.com|outbrain\.com|criteo\.com|rubiconproject\.com|pubmatic\.com|facebook\.com|disqus\.com|revcontent\.com|mgid\.com)$/i;
+  function isOtherPlayer(src, width, height) {
+    try {
+      const u = new URL(src);
+      if (!/^https?:$/.test(u.protocol) || AD_HOSTS.test(u.hostname) || siteForUrl(src)) return false;
+      const ratio = width / Math.max(1, height);
+      return width >= 400 && height >= 220 && ratio >= 1.2 && ratio <= 2.4 &&
+        /(embed|player|video|watch|\/v\/|\/e\/)/i.test(u.pathname + u.search);
+    } catch (e) {
+      return false;
+    }
+  }
 
   // YouTube video id from any of its URL forms, or null.
   function youTubeId(url) {
@@ -117,6 +142,11 @@ var PMP3Sites = (function () {
         const m = /^\/(?:s\/)?([A-Za-z0-9_]+)\/(\d+)/.exec(u.pathname);
         if (m) return "https://t.me/" + m[1] + "/" + m[2];
       }
+      if (s && s.name === "BitChute") {
+        // embed/ID and video/ID?... -> one form: https://www.bitchute.com/video/ID/
+        const m = /^\/(?:video|embed)\/([A-Za-z0-9_-]+)/.exec(u.pathname);
+        if (m) return "https://www.bitchute.com/video/" + m[1] + "/";
+      }
       if (/rumble\.com$/i.test(u.hostname) && !/\/embed\//.test(u.pathname)) {
         u.search = "";
       }
@@ -127,5 +157,5 @@ var PMP3Sites = (function () {
     }
   }
 
-  return { sites, siteForUrl, isVideoUrl, isVideoLink, postUrlNear, cleanUrl };
+  return { sites, siteForUrl, isVideoUrl, isVideoLink, isOtherPlayer, postUrlNear, cleanUrl };
 })();

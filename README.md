@@ -1,6 +1,6 @@
 # Podcast MP3 Downloader
 
-Middle-click a Rumble, YouTube, X (Twitter) or Telegram video (also players embedded on other sites) in Microsoft Edge and get its audio as an MP3 you can
+Middle-click a Rumble, YouTube, X (Twitter), BitChute or Telegram video (also players embedded on other sites) in Microsoft Edge and get its audio as an MP3 you can
 play on your phone, already sped up to your preferred playback speed (default
 1.5x, pitch kept natural).
 
@@ -26,7 +26,13 @@ speed and download date, and the source URL (`WOAS` and `TXXX:SOURCE_URL`).
 | Rumble | video players, video links and thumbnails | Video info is read through Edge, audio downloaded directly (works behind a VPN / Cloudflare) |
 | YouTube | video players, video links and thumbnails, players embedded on other sites | |
 | X (Twitter) | the video inside a post (timeline, post page, posts embedded on other sites) | Links to posts are left alone (a post may be just text). Public posts only; X's login is not used |
+| BitChute | video players (on bitchute.com and embedded on other sites, e.g. beforeitsnews.com), video links | |
 | Telegram | the video in a post on t.me (single post, channel view `t.me/s/...`, posts embedded on other sites) | Public channels only. The Telegram app and web.telegram.org are not supported; use "Copy link" on the post and open it in Edge |
+
+**Other sites:** on a page with a big video player from a site not listed
+above, the toolbar button offers that player too (in the chooser, if the page
+has several videos); yt-dlp knows well over a thousand sites. Middle-click
+works only on the sites listed.
 
 **MP4 video:** the popup's smaller "Download MP4 video" button (or right-click >
 "Download MP4 video of this video") saves the

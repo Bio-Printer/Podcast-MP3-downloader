@@ -433,7 +433,36 @@ async function fetchJson(url, ms) {
   }
 }
 
+// BitChute has no oEmbed: read the title from the video's own page.
+async function bitchuteInfo(url) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, credentials: "omit" });
+    if (!r.ok) return null;
+    const html = (await r.text()).slice(0, 300000);
+    const m = /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i.exec(html) || /<title>([^<]+)<\/title>/i.exec(html);
+    if (!m) return null;
+    const t = document_decode(m[1]).replace(/\s+[-|]\s+BitChute\s*$/i, "").trim();
+    return t ? { title: t, channel: "", duration: 0 } : null;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+// (a service worker has no DOM to decode HTML entities with)
+function document_decode(s) {
+  return s.replace(/&(#\d+|#x[0-9a-f]+|amp|lt|gt|quot|apos|#39);/gi, (all, e) => {
+    const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[e.toLowerCase()];
+    if (named) return named;
+    const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return Number.isFinite(n) ? String.fromCodePoint(n) : all;
+  });
+}
+
 async function oembedInfo(video) {
+  if (video.site === "BitChute") return bitchuteInfo(video.url);
   let api = null;
   if (video.site === "YouTube") api = "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(video.url);
   else if (video.site === "Rumble") api = "https://rumble.com/api/Media/oembed.json?url=" + encodeURIComponent(video.url);
@@ -453,7 +482,7 @@ async function addVideoTitles(tabId, videos) {
     });
     for (const r of results || []) {
       if (!r.result || !PMP3Sites.isVideoUrl(r.result.url)) continue;
-      const t = (r.result.title || "").replace(/\s+[-|/]\s+(Rumble|YouTube|X|Telegram)\s*$/i, "").trim();
+      const t = (r.result.title || "").replace(/\s+[-|/]\s+(Rumble|YouTube|X|Telegram|BitChute)\s*$/i, "").trim();
       // (a player that has not loaded yet is titled just "YouTube")
       if (t && !/^(YouTube|Rumble)$/i.test(t)) frameTitles[PMP3Sites.cleanUrl(r.result.url)] = t;
     }
@@ -490,12 +519,16 @@ async function resolveTabVideo(tab) {
         for (const f of document.querySelectorAll("iframe, embed, object")) {
           index++;
           const src = f.src || f.getAttribute("data-src") || f.data || "";
-          if (!src || !PMP3Sites.isVideoUrl(src)) continue;
-          const url = PMP3Sites.cleanUrl(src);
+          if (!src) continue;
+          const r = f.getBoundingClientRect();
+          // A player from a site we know, or a big player from another site
+          // (yt-dlp may well know it).
+          const other = !PMP3Sites.isVideoUrl(src) && PMP3Sites.isOtherPlayer(src, r.width, r.height);
+          if (!PMP3Sites.isVideoUrl(src) && !other) continue;
+          const url = other ? src : PMP3Sites.cleanUrl(src);
           if (seen.has(url)) continue; // the same video embedded twice
           seen.add(url);
-          const r = f.getBoundingClientRect();
-          const site = PMP3Sites.siteForUrl(src);
+          const site = other ? { name: new URL(src).hostname.replace(/^www\./, "") } : PMP3Sites.siteForUrl(src);
           found.push({
             url,
             index, // position among iframe/embed/object, used to outline it
@@ -610,8 +643,8 @@ function showVideoChooser(videos, speed, format, speeds) {
   const items = videos.map((v, i) => {
     const li = document.createElement("li");
     li.setAttribute("role", "option");
-    const id = (v.url.match(/[?&]v=([\w-]+)/) || v.url.match(/embed\/(\w+)/) || [])[1] || "";
-    const name = v.title || `${v.site || "Video"} ${id} (title not available)`;
+    const id = (v.url.match(/[?&]v=([\w-]+)/) || v.url.match(/\/(?:embed|video|status)\/([\w-]+)/) || [])[1] || "";
+    const name = v.title || `${v.site || "Video"} video${id ? " " + id : ""} (title not shown yet)`;
     const details = [v.channel, v.duration ? hms(v.duration) : "", v.site, `${v.width}x${v.height}`, i === 0 ? "largest" : ""]
       .filter(Boolean)
       .join(" · ");

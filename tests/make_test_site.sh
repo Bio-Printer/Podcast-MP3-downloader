@@ -31,4 +31,17 @@ cat > news.html <<'HTML'
 <iframe width="640" height="360" src="https://www.youtube.com/embed/jNQXAC9IVRw?feature=oembed" title="main video" allowfullscreen></iframe>
 </body></html>
 HTML
+# Like beforeitsnews.com: the main video is a big BitChute player, with a
+# small YouTube player further down, an advert, and a big player from a site
+# the extension does not know.
+cat > bitchute-article.html <<'HTML'
+<!doctype html><html><head><meta charset="utf-8"><title>Benjamin Fulford Report | Before It's News</title></head><body>
+<h1>Benjamin Fulford Report 12-08-2026</h1>
+<iframe loading="lazy" allowfullscreen="true" frameborder="0" height="360" scrolling="no" src="https://www.bitchute.com/embed/2bMjvt8j5qjP" style="border: none" width="640"></iframe>
+<p>Text...</p>
+<iframe width="300" height="250" src="https://googleads.g.doubleclick.net/pagead/ads?x=1" title="ad"></iframe>
+<iframe width="480" height="270" src="https://odysee.com/$/embed/some-talk/abc123" title="other site player"></iframe>
+<iframe width="370" height="246" src="https://www.youtube.com/embed/Iwkr6saGonk?si=Ps-HcQdpvf4AVJkP" title="YouTube video player"></iframe>
+</body></html>
+HTML
 exec python3 -m http.server 8765 --bind 127.0.0.1

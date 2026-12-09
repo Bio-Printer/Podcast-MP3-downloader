@@ -50,9 +50,12 @@ USING IT
   how fast the speaker talks: switch files part way through.
   Above those, "All 3" buttons sit over the gap between two "both" buttons
   and point at them: three MP3s (e.g. 1.25x, 1.5x and 1.75x), one download.
-- On rumble.com or youtube.com, MIDDLE-CLICK a playing video, or the
-  thumbnail of any video, to save its MP3. This also works on a YouTube
-  player embedded in another web site (a news article, a blog). A small window shows progress and closes itself
+- On rumble.com, youtube.com or bitchute.com, MIDDLE-CLICK a playing
+  video, or the thumbnail of any video, to save its MP3. This also works on
+  a YouTube, Rumble or BitChute player embedded in another web site (a news
+  article, a blog - e.g. beforeitsnews.com).
+- A page with several videos: the toolbar button shows a chooser on the
+  page, biggest video first. Big players from other sites are offered too. A small window shows progress and closes itself
   when done.
 - On x.com and t.me (Telegram), MIDDLE-CLICK the video inside a post.
   Plain links to posts are left alone (a post may be just text). For a
