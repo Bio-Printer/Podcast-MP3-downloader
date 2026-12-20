@@ -8,10 +8,13 @@
 #include "version.h"
 #include "updater.h"
 
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <thread>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -322,6 +325,45 @@ bool nativeHostRegistered() {
 
 // ---- request handling --------------------------------------------------
 
+// How long the video at url is, asked of yt-dlp without downloading it (the
+// popup shows the MP3's length when the page itself does not tell).
+// Gives up after timeoutSeconds.
+static bool probeMediaLength(const std::string& url, MediaLength& len, std::string& err, int timeoutSeconds = 45) {
+    std::vector<std::string> args = mediaLengthArgs(url);
+    args.insert(args.begin(), ytDlpPath());
+    const std::string deno = denoPath();
+    if (!deno.empty()) args.insert(args.begin() + 1, {"--js-runtimes", "deno:" + deno});
+    Process p;
+    if (!p.start(args, err)) return false;
+    std::atomic<bool> done{false}, timedOut{false};
+    std::thread watchdog([&] {
+        auto until = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
+        while (!done && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!done) {
+            timedOut = true;
+            p.kill();
+        }
+    });
+    std::string line;
+    bool found = false;
+    while (p.readLine(line))
+        if (!found && parseMediaLengthLine(line, len)) found = true;
+    int code = p.wait();
+    done = true;
+    watchdog.join();
+    if (found) return true;
+    if (timedOut) {
+        err = "yt-dlp took too long";
+    } else {
+        std::string e = trim(p.stderrText());
+        size_t last = e.rfind('\n');
+        err = "yt-dlp could not read the video (exit code " + std::to_string(code) + ")" +
+              (e.empty() ? std::string() : ": " + (last == std::string::npos ? e : e.substr(last + 1)));
+    }
+    return false;
+}
+
 static json jobToJson(const JobStatus& s) { return json::parse(jobStatusToJson(s)); }
 
 std::string handleHostRequest(const std::string& requestJson) {
@@ -435,6 +477,19 @@ std::string handleHostRequest(const std::string& requestJson) {
                     writeTextFileAtomic(jobStatusFile(st.id), jobStatusToJson(st));
                     reply["error"] = err;
                 }
+            }
+        } else if (cmd == "probe") {
+            std::string url = trim(req.value("url", ""));
+            MediaLength len;
+            std::string err;
+            if (!looksLikeUrl(url)) {
+                reply["error"] = "Not a web address: " + url;
+            } else if (probeMediaLength(url, len, err)) {
+                reply["ok"] = true;
+                reply["duration"] = len.duration;
+                reply["live"] = len.live;
+            } else {
+                reply["error"] = err;
             }
         } else if (cmd == "jobs") {
             json arr = json::array();

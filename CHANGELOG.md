@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.29
+
+- The top of the toolbar popup now shows how long the MP3 of the current tab
+  will be, at the chosen speed: "MP3 length: 55:50 at 1.5x (video 1:23:45)".
+  It changes as soon as another speed is clicked, and each speed button's
+  tooltip gives the length at that speed (the "both" and "All 3" buttons give
+  each file's length). The line always takes the same space, so nothing below
+  it moves.
+- Where the length comes from, quickest first: the page's own player (once it
+  has loaded the video; while YouTube plays an advert, the length in YouTube's
+  player data for this video), Rumble's oEmbed lookup, and otherwise yt-dlp,
+  asked through the helper without downloading anything ("asking yt-dlp..."
+  shows meanwhile; the answer is kept for 6 hours, so reopening the popup is
+  instant). A live stream says it has no set length; a page with several
+  videos says the length of each is in the list.
+- The chooser for pages with several videos shows each video's length and its
+  MP3 length at the chosen speed(s), for players that have loaded their video
+  as well as Rumble videos.
+- Helper: new native messaging command "probe" (yt-dlp --skip-download
+  --print duration and live status, given up after 45 seconds).
+- Tests: tests/test_length.mjs (node, no browser) for the popup's length logic;
+  pmp3tests covers the yt-dlp answer parsing.
+
 ## 0.1.28
 
 - BitChute support: players on bitchute.com and BitChute players embedded on

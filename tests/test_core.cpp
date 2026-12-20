@@ -7,6 +7,8 @@
 #include "../src/core/util.h"
 #include "../src/core/updater.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -532,7 +534,33 @@ static void testUpdater() {
     CHECK(!parseAppRelease("not json", "win64", r, why));
 }
 
+static void testMediaLength() {
+    MediaLength m;
+    CHECK(parseMediaLengthLine("3725.4\tnot_live", m));
+    CHECK(std::fabs(m.duration - 3725.4) < 1e-9 && !m.live);
+    CHECK(parseMediaLengthLine("  61\tnot_live\r\n", m));
+    CHECK(m.duration == 61 && !m.live);
+    CHECK(parseMediaLengthLine("NA\tis_live", m));
+    CHECK(m.duration == 0 && m.live);
+    CHECK(parseMediaLengthLine("7200\tis_upcoming", m));
+    CHECK(m.duration == 0 && m.live);
+    CHECK(parseMediaLengthLine("NA\tNA", m));
+    CHECK(m.duration == 0 && !m.live);
+    CHECK(parseMediaLengthLine("1800\twas_live", m));
+    CHECK(m.duration == 1800 && !m.live);
+    CHECK(!parseMediaLengthLine("[youtube] abc: Downloading webpage", m));
+    CHECK(!parseMediaLengthLine("12abc\tnot_live", m));
+    CHECK(!parseMediaLengthLine("-5\tnot_live", m));
+    CHECK(!parseMediaLengthLine("", m));
+    auto a = mediaLengthArgs("https://youtu.be/x");
+    CHECK(!a.empty() && a.back() == "https://youtu.be/x");
+    CHECK(std::find(a.begin(), a.end(), "--skip-download") != a.end());
+    // The host rejects anything that is not a web address before running yt-dlp.
+    CHECK(handleHostRequest(R"({"cmd":"probe","url":"--exec calc"})").find("Not a web address") != std::string::npos);
+}
+
 int main() {
+    testMediaLength();
     testChannelDebug();
     testNetworkErrors();
     testClientJobIds();

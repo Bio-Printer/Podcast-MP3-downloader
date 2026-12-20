@@ -18,6 +18,7 @@ pip install yt-dlp mutagen
 cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release
 cmake --build build/linux -j
 build/linux/pmp3tests
+node tests/test_length.mjs     # the popup's "MP3 length" logic, no browser needed
 build/linux/podcastmp3-host info https://rumble.com/v....html
 build/linux/podcastmp3-host download https://rumble.com/v....html --speed 1.5 --out ~/tmp
 ```

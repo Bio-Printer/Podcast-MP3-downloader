@@ -397,6 +397,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(await sendTab(tab, msg.format, msg.speeds));
         break;
       }
+      case "tabLength":
+        sendResponse(await tabLength(msg.tab));
+        break;
+      case "probeLength":
+        sendResponse(await probeLength(String(msg.url || "")));
+        break;
       case "native":
         sendResponse(await native(msg.payload));
         break;
@@ -475,16 +481,20 @@ async function oembedInfo(video) {
 async function addVideoTitles(tabId, videos) {
   // Titles of the embedded players that have loaded ("Some title - Rumble").
   const frameTitles = {};
+  const frameLengths = {}; // seconds, from a player that has loaded its video
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
-      func: () => ({ url: location.href, title: document.title }),
+      func: readFrameMedia,
     });
     for (const r of results || []) {
       if (!r.result || !PMP3Sites.isVideoUrl(r.result.url)) continue;
+      const url = PMP3Sites.cleanUrl(r.result.url);
       const t = (r.result.title || "").replace(/\s+[-|/]\s+(Rumble|YouTube|X|Telegram|BitChute)\s*$/i, "").trim();
       // (a player that has not loaded yet is titled just "YouTube")
-      if (t && !/^(YouTube|Rumble)$/i.test(t)) frameTitles[PMP3Sites.cleanUrl(r.result.url)] = t;
+      if (t && !/^(YouTube|Rumble)$/i.test(t)) frameTitles[url] = t;
+      const d = frameLength([r], url);
+      if (d && d.duration) frameLengths[url] = d.duration;
     }
   } catch (e) {
     /* frames we may not read */
@@ -496,7 +506,7 @@ async function addVideoTitles(tabId, videos) {
       ...v,
       title: info.title || frameTitles[v.url] || v.title || "",
       channel: info.channel || "",
-      duration: info.duration || 0,
+      duration: info.duration || frameLengths[v.url] || 0,
     };
   });
 }
@@ -504,7 +514,7 @@ async function addVideoTitles(tabId, videos) {
 // Finds the video for a tab: the tab itself if it is a video page, else a
 // video player embedded in the page (e.g. a YouTube player on a news site),
 // else the page address itself (yt-dlp can often find the video in it).
-async function resolveTabVideo(tab) {
+async function resolveTabVideo(tab, opts = {}) {
   const title = tab.title || "";
   if (PMP3Sites.isVideoUrl(tab.url || "")) return { url: PMP3Sites.cleanUrl(tab.url), title };
   try {
@@ -544,12 +554,130 @@ async function resolveTabVideo(tab) {
     });
     const videos = await dropPostsWithoutVideo(tab.id, (res && res.result) || []);
     if (videos.length === 1) return { url: videos[0].url, title: videos[0].title || title, embedded: true };
-    if (videos.length > 1) return { choices: await addVideoTitles(tab.id, videos), title };
+    if (videos.length > 1) return { choices: opts.titles === false ? videos : await addVideoTitles(tab.id, videos), title };
   } catch (e) {
     /* page we may not script (edge:// pages, store) */
   }
   if (/^https?:/i.test(tab.url || "")) return { url: tab.url, title, guessed: true };
   return null;
+}
+
+// ---- the length of the tab's video (shown at the top of the popup) --------
+// Runs inside each frame of the page, so it must not use anything from this
+// file. The page's own player is the quickest source: a <video> that has
+// loaded knows its length (Infinity for a live stream). While YouTube plays
+// an advert its <video> holds the advert, so then only the length in the
+// page's own player data counts.
+function readFrameMedia() {
+  let best = null;
+  const advert = !!document.querySelector(".ad-showing, .ad-interrupting");
+  if (!advert) {
+    for (const v of document.querySelectorAll("video")) {
+      const d = v.duration;
+      if (!(d > 0)) continue; // NaN (nothing loaded yet) or 0
+      const r = v.getBoundingClientRect();
+      const area = Math.max(0, r.width) * Math.max(0, r.height);
+      if (!best || area > best.area) best = { area, duration: d === Infinity ? 0 : d, live: d === Infinity };
+    }
+  }
+  let yt = null;
+  if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/i.test(location.hostname)) {
+    for (const s of document.scripts) {
+      const text = s.textContent || "";
+      const at = text.indexOf('"videoDetails":{"videoId":"');
+      if (at < 0) continue;
+      const chunk = text.slice(at, at + 30000);
+      const id = /"videoId":"([A-Za-z0-9_-]{11})"/.exec(chunk);
+      const len = /"lengthSeconds":"(\d+)"/.exec(chunk);
+      if (id && len && Number(len[1]) > 0) yt = { id: id[1], seconds: Number(len[1]) };
+      break;
+    }
+  }
+  return { url: location.href, title: document.title, video: best, yt };
+}
+
+// From readFrameMedia's results, the length of the video at url:
+// { duration } or { live: true }, or null if no frame knows it.
+// includeTop: the tab's own page counts too (it is the video's page).
+function frameLength(results, url, includeTop) {
+  const ytId = (/[?&]v=([A-Za-z0-9_-]{11})/.exec(url) || [])[1];
+  let best = null;
+  let yt = null;
+  for (const r of results || []) {
+    const m = r && r.result;
+    if (!m) continue;
+    const mine = (includeTop && r.frameId === 0) || (PMP3Sites.isVideoUrl(m.url) && PMP3Sites.cleanUrl(m.url) === url);
+    if (!mine) continue;
+    if (m.video && (!best || m.video.area > best.area)) best = m.video;
+    if (m.yt && ytId && m.yt.id === ytId) yt = m.yt;
+  }
+  if (best && best.live) return { live: true, source: "page" };
+  if (best && best.duration > 0) return { duration: best.duration, source: "page" };
+  if (yt) return { duration: yt.seconds, source: "page" };
+  return null;
+}
+
+// The video "Download MP3 of this tab" would save, and its length if the
+// page or (for Rumble) the site's oEmbed lookup tells it quickly. Otherwise
+// needsProbe: the popup then asks probeLength (yt-dlp, a few seconds).
+async function tabLength(tab) {
+  if (!tab || !/^https?:/i.test(tab.url || "")) return { ok: false, none: true };
+  const found = await resolveTabVideo(tab, { titles: false });
+  if (!found) return { ok: false, none: true };
+  if (found.choices) return { ok: true, choices: found.choices.length };
+  const url = found.url;
+  try {
+    const results = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: readFrameMedia });
+    const len = frameLength(results, url, !found.embedded);
+    if (len) return { ok: true, url, ...len };
+  } catch (e) {
+    /* a page we may not read */
+  }
+  const site = PMP3Sites.siteForUrl(url);
+  if (site && site.name === "Rumble") {
+    const info = await oembedInfo({ site: "Rumble", url });
+    if (info && info.duration > 0) return { ok: true, url, duration: info.duration, source: "rumble" };
+  }
+  const cached = await cachedProbe(url);
+  if (cached) return { ...cached, url };
+  return { ok: true, url, needsProbe: true };
+}
+
+// yt-dlp reads the length without downloading (through the helper). The
+// answer is kept for this browser session: 6 hours, a failure 10 minutes.
+const PROBE_KEEP_MS = 6 * 3600 * 1000;
+const PROBE_FAIL_KEEP_MS = 10 * 60 * 1000;
+const probing = new Map();
+async function cachedProbe(url) {
+  try {
+    const key = "len:" + url;
+    const c = (await chrome.storage.session.get(key))[key];
+    if (c && Date.now() - c.at < (c.ok ? PROBE_KEEP_MS : PROBE_FAIL_KEEP_MS)) return c;
+  } catch (e) {
+    /* no session storage */
+  }
+  return null;
+}
+async function probeLength(url) {
+  if (!/^https?:/i.test(url)) return { ok: false, error: "No web address" };
+  const cached = await cachedProbe(url);
+  if (cached) return cached;
+  if (!probing.has(url)) {
+    probing.set(
+      url,
+      (async () => {
+        const r = await native({ cmd: "probe", url });
+        const v = r.ok
+          ? { ok: true, duration: Number(r.duration) || 0, live: !!r.live, source: "yt-dlp", at: Date.now() }
+          : { ok: false, error: r.error || "", at: Date.now() };
+        // (a helper that is missing or too old to know "probe" is not the video's fault)
+        if (r.ok || !(r.notInstalled || /unknown command/i.test(r.error || "")))
+          await chrome.storage.session.set({ ["len:" + url]: v }).catch(() => {});
+        return v;
+      })().finally(() => probing.delete(url))
+    );
+  }
+  return probing.get(url);
 }
 
 // Embedded X / Telegram posts are often just text. Look inside each one and
@@ -587,6 +715,7 @@ async function dropPostsWithoutVideo(tabId, videos) {
 // which. Runs inside the page, so it must not use anything from this file.
 function showVideoChooser(videos, speed, format, speeds) {
   const kind = format === "mp4" ? "MP4 video" : speeds ? (speeds.length === 3 ? "three MP3s" : "two MP3s") : "MP3";
+  const outSpeeds = speeds || [Number(speed) || 1]; // the length of each file this makes
   if (speeds) speed = speeds.slice(0, -1).join("x, ") + "x and " + speeds[speeds.length - 1];
   const old = document.getElementById("pmp3-chooser");
   if (old) old.remove();
@@ -645,7 +774,10 @@ function showVideoChooser(videos, speed, format, speeds) {
     li.setAttribute("role", "option");
     const id = (v.url.match(/[?&]v=([\w-]+)/) || v.url.match(/\/(?:embed|video|status)\/([\w-]+)/) || [])[1] || "";
     const name = v.title || `${v.site || "Video"} video${id ? " " + id : ""} (title not shown yet)`;
-    const details = [v.channel, v.duration ? hms(v.duration) : "", v.site, `${v.width}x${v.height}`, i === 0 ? "largest" : ""]
+    const lengths = v.duration
+      ? (format === "mp4" ? "MP4 " : "MP3 ") + outSpeeds.map((s) => hms(v.duration / s) + (outSpeeds.length > 1 || s !== 1 ? ` at ${s}x` : "")).join(", ")
+      : "";
+    const details = [v.channel, v.duration ? "video " + hms(v.duration) : "", lengths, v.site, `${v.width}x${v.height}`, i === 0 ? "largest" : ""]
       .filter(Boolean)
       .join(" · ");
     li.innerHTML = `<span class="n">${i + 1}</span><span><div class="t">${esc(name)}</div><div class="d">${esc(details)}</div></span>`;

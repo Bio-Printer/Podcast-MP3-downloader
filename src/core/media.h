@@ -141,4 +141,16 @@ std::string titleFromPostText(const std::string& text, size_t maxBytes = 100);
 // Shortens a title to at most maxBytes, cutting at a word ("..." added).
 std::string shortenTitle(const std::string& title, size_t maxBytes);
 
+// The length of a video as the popup shows it before the download, read with
+// `yt-dlp --print "%(duration)s\t%(live_status)s"`, e.g. "3725.4\tnot_live"
+// or "NA\tis_live". duration is 0 when yt-dlp does not know it.
+struct MediaLength {
+    double duration = 0;  // seconds
+    bool live = false;    // a live stream (or one not started yet): no fixed length
+};
+// Parses one such line. False if the line is not in that form.
+bool parseMediaLengthLine(const std::string& line, MediaLength& out);
+// The yt-dlp arguments (after the program path) that print that line.
+std::vector<std::string> mediaLengthArgs(const std::string& url);
+
 }  // namespace pmp3

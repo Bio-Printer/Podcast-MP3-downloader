@@ -758,4 +758,26 @@ std::string siteOf(const std::string& url) {
     return "other";
 }
 
+bool parseMediaLengthLine(const std::string& line, MediaLength& out) {
+    out = MediaLength();
+    std::string l = trim(line);
+    size_t tab = l.find('\t');
+    if (tab == std::string::npos) return false;
+    std::string d = trim(l.substr(0, tab)), status = trim(l.substr(tab + 1));
+    if (d != "NA" && !d.empty()) {
+        char* end = nullptr;
+        double v = std::strtod(d.c_str(), &end);
+        if (end == d.c_str() || *end != '\0' || !(v >= 0) || v > 1e7) return false;
+        out.duration = v;
+    }
+    out.live = status == "is_live" || status == "is_upcoming";
+    if (out.live) out.duration = 0;
+    return true;
+}
+
+std::vector<std::string> mediaLengthArgs(const std::string& url) {
+    return {"--ignore-config", "--no-playlist", "--playlist-items", "1", "--skip-download", "--no-warnings",
+            "--color", "never", "--print", "%(duration)s\t%(live_status)s", url};
+}
+
 }  // namespace pmp3

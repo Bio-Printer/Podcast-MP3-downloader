@@ -31,8 +31,65 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+// ---- the length of the MP3 this tab gives -----------------------------------
+// tabLen: { duration } (seconds, before the speed change), { live },
+// { choices: n }, { checking }, { unknown }, { none }; null = not asked yet.
+let tabLen = null;
+let currentSpeed = DEFAULTS.speed;
+
+// 1:23:45 or 55:50
+function hms(seconds) {
+  const s = Math.round(seconds);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+}
+
+// The text of the line at the top (HTML).
+function lengthLine(len, speed) {
+  const head = "MP3 length: ";
+  const muted = (t) => `<span class="muted">${t}</span>`;
+  if (!len || len.checking) return head + muted(len && len.slow ? "asking yt-dlp..." : "checking...");
+  if (len.none) return head + muted("this tab has no video");
+  if (len.live) return head + muted("a live stream has no set length");
+  if (len.choices) return head + muted(`${len.choices} videos here, each length is in the list`);
+  if (!(len.duration > 0)) return head + muted("not known until the download starts");
+  const at = Math.abs(speed - 1) < 0.001 ? " at 1x" : ` at ${speed}x`;
+  return head + `<b>${hms(len.duration / speed)}</b>${at}` + (Math.abs(speed - 1) < 0.001 ? "" : " " + muted(`(video ${hms(len.duration)})`));
+}
+
+function showLength() {
+  const el = $("length");
+  el.innerHTML = lengthLine(tabLen, currentSpeed);
+  el.title = el.innerText;
+  // The length at each speed on the speed buttons' tooltips.
+  const d = tabLen && tabLen.duration > 0 ? tabLen.duration : 0;
+  [...$("speeds").children].forEach((b, i) => {
+    b.title = d ? `MP3 length at ${SPEEDS[i]}x: ${hms(d / SPEEDS[i])}` : "";
+  });
+  for (const b of $("pairs").children) {
+    const speeds = (b.dataset.speeds || "").split(",").map(Number).filter(Boolean);
+    b.title = b.dataset.baseTitle + (d && speeds.length ? ` - lengths ${speeds.map((s) => hms(d / s)).join(", ")}` : "");
+  }
+}
+
+async function loadLength() {
+  tabLen = { checking: true };
+  showLength();
+  const tab = await myTab;
+  const r = await bg({ type: "tabLength", tab });
+  if (!r.ok) tabLen = r.none ? { none: true } : { unknown: true };
+  else if (r.needsProbe) {
+    tabLen = { checking: true, slow: true };
+    showLength();
+    const p = await bg({ type: "probeLength", url: r.url });
+    tabLen = p.ok ? { duration: p.duration, live: p.live } : { unknown: true };
+  } else tabLen = r;
+  showLength();
+}
+
 async function renderSpeeds() {
   const p = await chrome.storage.local.get(DEFAULTS);
+  currentSpeed = Number(p.speed) || DEFAULTS.speed;
   const box = $("speeds");
   box.innerHTML = "";
   for (const s of SPEEDS) {
@@ -48,6 +105,7 @@ async function renderSpeeds() {
     box.appendChild(b);
   }
   renderPairs();
+  showLength();
   $("bitrate").value = String(p.bitrateKbps);
   $("volume").value = String(p.volume);
   showVolume(p.volume);
@@ -95,6 +153,8 @@ function renderPairs() {
     const list = speeds.slice(0, -1).join("x, ") + "x and " + speeds[speeds.length - 1] + "x";
     const n = speeds.length === 3 ? "three" : "two";
     btn.title = `Download ${n} MP3s of this tab: ${list} (downloaded once, saved at each speed)`;
+    btn.dataset.baseTitle = btn.title;
+    btn.dataset.speeds = speeds.join(",");
     btn.setAttribute("aria-label", `Download MP3s at ${list}`);
     btn.className = speeds.length === 3 ? "all3" : "pair";
     pairs.appendChild(btn);
@@ -133,7 +193,10 @@ function renderPairs() {
     ], [both[i].b, both[i + 1].b, speedButtons[i], speedButtons[i + 1], speedButtons[i + 2]]);
   }
 }
-window.addEventListener("resize", renderPairs);
+window.addEventListener("resize", () => {
+  renderPairs();
+  showLength();
+});
 
 function showVolume(v) {
   $("volumeValue").textContent = Number(v).toFixed(2).replace(/0$/, "") + "x";
@@ -329,6 +392,7 @@ async function restoreUpdate() {
 
 (async () => {
   await renderSpeeds();
+  loadLength();
   restoreUpdate();
   if (await showVersions()) refreshJobs();
 })();
