@@ -65,4 +65,22 @@ fs::path uniquePath(const fs::path& p);
 // Directory containing the running executable.
 fs::path executableDir();
 
+// ---- Screen placement (pure math, so it is tested on Linux too) ------------
+
+struct ScreenRect {
+    int left = 0, top = 0, right = 0, bottom = 0;
+    int width() const { return right - left; }
+    int height() const { return bottom - top; }
+};
+
+// Where a notification-style window of size w x h goes on one monitor: its
+// bottom-right corner, `margin` pixels in from the edges of the usable area.
+// The usable area is the monitor's work area minus every taskbar that sits on
+// that monitor, counted at its full thickness even while it hides itself
+// (with "automatically hide the taskbar" the work area is the whole screen,
+// but the bar pops up over the window's bottom edge). If the window does not
+// fit, it is kept on the monitor with its top-left corner visible.
+ScreenRect cornerPlacement(const ScreenRect& monitor, const ScreenRect& work, const std::vector<ScreenRect>& taskbars,
+                           int w, int h, int margin);
+
 }  // namespace pmp3

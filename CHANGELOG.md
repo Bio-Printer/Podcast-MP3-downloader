@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.30
+
+- The download progress window no longer covers the taskbar's clock, date and
+  tray icons. It still opens in the bottom-right corner, but now 24 pixels
+  above the taskbar, also when the taskbar hides itself (Windows then reports
+  the whole screen as free, so the window used to reach down over the bar
+  whenever it popped up) and when the taskbar is on another edge.
+- It opens on the screen you are working on (the one under the mouse) and is
+  sized for that screen's scale; before, it always used the main screen.
+- If the taskbar moves or changes, or the screen's scale changes, while the
+  window is open, it moves back above the taskbar - unless you have dragged
+  it somewhere yourself.
+- Tests: pmp3tests covers the corner placement (taskbar at the bottom, hidden,
+  on the top/right, on another monitor, window too big for the screen).
+
 ## 0.1.29
 
 - The top of the toolbar popup now shows how long the MP3 of the current tab

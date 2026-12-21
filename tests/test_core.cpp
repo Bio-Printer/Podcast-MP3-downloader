@@ -559,7 +559,57 @@ static void testMediaLength() {
     CHECK(handleHostRequest(R"({"cmd":"probe","url":"--exec calc"})").find("Not a web address") != std::string::npos);
 }
 
+static ScreenRect R(int l, int t, int r, int b) {
+    ScreenRect x;
+    x.left = l;
+    x.top = t;
+    x.right = r;
+    x.bottom = b;
+    return x;
+}
+
+static void testCornerPlacement() {
+    const ScreenRect mon = R(0, 0, 1920, 1080);
+    // Normal taskbar at the bottom: work area already ends above it.
+    ScreenRect r = cornerPlacement(mon, R(0, 0, 1920, 1032), {R(0, 1032, 1920, 1080)}, 520, 200, 24);
+    CHECK_EQ(r.left, 1920 - 520 - 24);
+    CHECK_EQ(r.bottom, 1032 - 24);
+    CHECK_EQ(r.right - r.left, 520);
+    CHECK_EQ(r.bottom - r.top, 200);
+    // Auto-hide taskbar, hidden (2 px left on screen): work area = whole screen,
+    // but the window still stays clear of the bar's full height.
+    r = cornerPlacement(mon, mon, {R(0, 1078, 1920, 1126)}, 520, 200, 24);
+    CHECK_EQ(r.bottom, 1080 - 48 - 24);
+    // Auto-hide taskbar while shown.
+    r = cornerPlacement(mon, mon, {R(0, 1032, 1920, 1080)}, 520, 200, 24);
+    CHECK_EQ(r.bottom, 1032 - 24);
+    // Taskbar at the top or on the left: the bottom-right corner is free.
+    r = cornerPlacement(mon, R(0, 48, 1920, 1080), {R(0, 0, 1920, 48)}, 520, 200, 24);
+    CHECK_EQ(r.bottom, 1080 - 24);
+    CHECK_EQ(r.right, 1920 - 24);
+    // Taskbar on the right (auto-hide): keep left of it.
+    r = cornerPlacement(mon, mon, {R(1918, 0, 1980, 1080)}, 520, 200, 24);
+    CHECK_EQ(r.right, 1920 - 62 - 24);
+    CHECK_EQ(r.bottom, 1080 - 24);
+    // A taskbar on another monitor is ignored.
+    r = cornerPlacement(mon, mon, {R(1920, 1032, 3840, 1080)}, 520, 200, 24);
+    CHECK_EQ(r.bottom, 1080 - 24);
+    // Second monitor to the right, 150% scale, with its own taskbar.
+    const ScreenRect mon2 = R(1920, -200, 1920 + 2560, -200 + 1440);
+    r = cornerPlacement(mon2, R(1920, -200, 4480, 1168), {R(1920, 1168, 4480, 1240)}, 780, 300, 36);
+    CHECK_EQ(r.right, 4480 - 36);
+    CHECK_EQ(r.bottom, 1168 - 36);
+    // Bad work area data falls back to the monitor.
+    r = cornerPlacement(mon, R(0, 0, 0, 0), {}, 520, 200, 24);
+    CHECK_EQ(r.bottom, 1080 - 24);
+    // Window bigger than the screen: top-left stays on the monitor.
+    r = cornerPlacement(mon, R(0, 0, 1920, 1032), {}, 2500, 1500, 24);
+    CHECK_EQ(r.left, 0);
+    CHECK_EQ(r.top, 0);
+}
+
 int main() {
+    testCornerPlacement();
     testMediaLength();
     testChannelDebug();
     testNetworkErrors();

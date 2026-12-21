@@ -295,4 +295,43 @@ fs::path executableDir() {
 #endif
 }
 
+ScreenRect cornerPlacement(const ScreenRect& monitor, const ScreenRect& work, const std::vector<ScreenRect>& taskbars,
+                           int w, int h, int margin) {
+    ScreenRect area = work;
+    // A work area outside the monitor (bad data) is ignored.
+    if (area.width() <= 0 || area.height() <= 0 || area.left < monitor.left || area.top < monitor.top ||
+        area.right > monitor.right || area.bottom > monitor.bottom)
+        area = monitor;
+    int midX = (monitor.left + monitor.right) / 2, midY = (monitor.top + monitor.bottom) / 2;
+    for (const auto& b : taskbars) {
+        // On this monitor? A hidden taskbar sits almost entirely off the
+        // screen, but still overlaps the monitor by a pixel or two.
+        if (b.right <= monitor.left || b.left >= monitor.right || b.bottom <= monitor.top || b.top >= monitor.bottom)
+            continue;
+        if (b.width() <= 0 || b.height() <= 0) continue;
+        bool horizontal = b.width() >= b.height();
+        int thick = horizontal ? b.height() : b.width();
+        // A "taskbar" thicker than half the monitor is not one.
+        if (thick * 2 > (horizontal ? monitor.height() : monitor.width())) continue;
+        int cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2;
+        if (horizontal) {
+            if (cy >= midY)
+                area.bottom = std::min(area.bottom, monitor.bottom - thick);
+            else
+                area.top = std::max(area.top, monitor.top + thick);
+        } else {
+            if (cx >= midX)
+                area.right = std::min(area.right, monitor.right - thick);
+            else
+                area.left = std::max(area.left, monitor.left + thick);
+        }
+    }
+    ScreenRect r;
+    r.left = std::max(area.right - w - margin, monitor.left);
+    r.top = std::max(area.bottom - h - margin, monitor.top);
+    r.right = r.left + w;
+    r.bottom = r.top + h;
+    return r;
+}
+
 }  // namespace pmp3

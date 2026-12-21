@@ -97,6 +97,7 @@ struct App {
     JobStatus last;
     int closeCountdown = 0;
     std::string ytdlpVersionCached;
+    bool userMovedWindow = false;  // job window: dragged or resized by the user
 };
 
 App g;
@@ -544,6 +545,94 @@ void stopAutoClose() {
     }
 }
 
+// ---- job window placement ------------------------------------------------------
+//
+// The progress window goes to the bottom-right corner of the screen the user
+// is working on, like a notification, but always above the taskbar: also when
+// the taskbar hides itself (the work area is then the whole screen) and on a
+// second monitor with its own taskbar.
+
+ScreenRect toScreenRect(const RECT& r) {
+    ScreenRect s;
+    s.left = r.left;
+    s.top = r.top;
+    s.right = r.right;
+    s.bottom = r.bottom;
+    return s;
+}
+
+BOOL CALLBACK collectTaskbar(HWND h, LPARAM lp) {
+    wchar_t cls[64] = {};
+    if (GetClassNameW(h, cls, 64) &&
+        (lstrcmpW(cls, L"Shell_TrayWnd") == 0 || lstrcmpW(cls, L"Shell_SecondaryTrayWnd") == 0)) {
+        RECT r;
+        if (GetWindowRect(h, &r)) ((std::vector<ScreenRect>*)lp)->push_back(toScreenRect(r));
+    }
+    return TRUE;
+}
+
+int monitorDpi(HMONITOR mon) {
+    typedef HRESULT(WINAPI * GetDpiForMonitorFn)(HMONITOR, int, UINT*, UINT*);
+    static HMODULE shcore = LoadLibraryW(L"shcore.dll");
+    static auto fn = shcore ? (GetDpiForMonitorFn)(void*)GetProcAddress(shcore, "GetDpiForMonitor") : nullptr;
+    UINT x = 0, y = 0;
+    if (fn && mon && SUCCEEDED(fn(mon, 0 /* MDT_EFFECTIVE_DPI */, &x, &y)) && y > 0) return (int)y;
+    HDC dc = GetDC(nullptr);
+    int d = GetDeviceCaps(dc, LOGPIXELSY);
+    ReleaseDC(nullptr, dc);
+    return d;
+}
+
+// The monitor the user is working on: the one under the mouse (they just
+// clicked in Edge), else the main one.
+HMONITOR jobMonitor() {
+    POINT pt{};
+    GetCursorPos(&pt);
+    return MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+}
+
+// Corner position for a w x h window on `mon`.
+RECT jobWindowRect(HMONITOR mon, int w, int h) {
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    RECT out{0, 0, w, h};
+    if (!GetMonitorInfoW(mon, &mi)) return out;
+    int dpi = monitorDpi(mon);
+    std::vector<ScreenRect> bars;
+    EnumWindows(collectTaskbar, (LPARAM)&bars);
+    // An auto-hiding taskbar that Windows keeps entirely off this monitor
+    // while hidden still pops up over the bottom edge: allow for one.
+    APPBARDATA abd{};
+    abd.cbSize = sizeof(abd);
+    bool autoHide = (SHAppBarMessage(ABM_GETSTATE, &abd) & ABS_AUTOHIDE) != 0;
+    ScreenRect monRect = toScreenRect(mi.rcMonitor);
+    bool barHere = false;
+    for (const auto& b : bars)
+        if (b.right > monRect.left && b.left < monRect.right && b.bottom > monRect.top && b.top < monRect.bottom)
+            barHere = true;
+    if (autoHide && !barHere && EqualRect(&mi.rcWork, &mi.rcMonitor)) {
+        ScreenRect b = monRect;
+        b.top = b.bottom - MulDiv(48, dpi, 96);
+        bars.push_back(b);
+    }
+    ScreenRect r = cornerPlacement(monRect, toScreenRect(mi.rcWork), bars, w, h, MulDiv(24, dpi, 96));
+    out.left = r.left;
+    out.top = r.top;
+    out.right = r.right;
+    out.bottom = r.bottom;
+    return out;
+}
+
+// Puts the job window back in its corner (keeping its size), unless the user
+// has moved it themselves.
+void placeJobWindow(HWND hwnd) {
+    if (!g.jobMode || g.userMovedWindow || IsIconic(hwnd) || IsZoomed(hwnd)) return;
+    RECT wr;
+    if (!GetWindowRect(hwnd, &wr)) return;
+    RECT r = jobWindowRect(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), wr.right - wr.left, wr.bottom - wr.top);
+    SetWindowPos(hwnd, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CREATE: {
@@ -575,8 +664,23 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
             layout();
+            // Windows keeps the top-left corner where it was, so a window that
+            // grew would now reach down over the taskbar.
+            placeJobWindow(hwnd);
             return 0;
         }
+        case WM_ENTERSIZEMOVE:
+            // From now on the user decides where it goes (also while dragging
+            // it to a monitor with another scale).
+            if (g.jobMode) g.userMovedWindow = true;
+            return 0;
+        case WM_SETTINGCHANGE:
+            // The taskbar moved, grew, or started/stopped hiding itself.
+            if (wp == SPI_SETWORKAREA) placeJobWindow(hwnd);
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        case WM_DISPLAYCHANGE:
+            placeJobWindow(hwnd);
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_CTLCOLORSTATIC: {
             HDC dc = (HDC)wp;
             SetBkMode(dc, TRANSPARENT);
@@ -775,23 +879,26 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     wc.lpszClassName = L"PodcastMP3Window";
     RegisterClassExW(&wc);
 
+    // The job window is sized for the monitor it opens on (which may use
+    // another scale than the main one).
+    HMONITOR mon = g.jobMode ? jobMonitor() : nullptr;
     HDC dc = GetDC(nullptr);
-    int sysDpi = GetDeviceCaps(dc, LOGPIXELSY);
+    int sysDpi = g.jobMode ? monitorDpi(mon) : GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(nullptr, dc);
     int w = MulDiv(g.jobMode ? 520 : 720, sysDpi, 96), h = MulDiv(g.jobMode ? 200 : 554, sysDpi, 96);
     std::wstring title = g.jobMode ? (g.request.video() ? L"Podcast MP3 - video (MP4)" : L"Podcast MP3")
                                    : W(std::string(PMP3_PRODUCT_NAME " v") + PMP3_VERSION_FULL + " - " PMP3_BUILDER_NAME);
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
     if (g.jobMode) {
-        // Bottom-right corner of the work area, like a notification.
-        RECT wa;
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-        x = wa.right - w - MulDiv(16, sysDpi, 96);
-        y = wa.bottom - h - MulDiv(16, sysDpi, 96);
+        // Bottom-right corner, above the taskbar, like a notification.
+        RECT r = jobWindowRect(mon, w, h);
+        x = r.left;
+        y = r.top;
     }
     HWND hwnd = CreateWindowExW(g.jobMode ? WS_EX_TOPMOST : 0, wc.lpszClassName, title.c_str(),
                                 WS_OVERLAPPEDWINDOW, x, y, w, h, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 1;
+    if (g.jobMode) placeJobWindow(hwnd);  // in case its size changed while it was created
     ShowWindow(hwnd, g.jobMode ? SW_SHOWNOACTIVATE : show);
     UpdateWindow(hwnd);
 
