@@ -1,0 +1,9 @@
+{
+  "version": "0.1.31",
+  "build": "20261223-2022",
+  "versionFull": "0.1.31 (build 20261223-2022)",
+  "win64": {
+    "file": "PodcastMP3-app-v0.1.31-win64.zip",
+    "size": 2080695
+  }
+}
