@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.31
+
+- A page with no video or audio at all, such as a written news article (for
+  example on ZeroHedge), now gets a plain message instead of yt-dlp's
+  "ERROR: Unsupported URL": "This page has no video or audio to download - it
+  looks like a written article. To listen to an article, use the Report to MP3
+  extension instead".
+- The toolbar popup finds this out while it works out the MP3 length: the top
+  line then says "no video or audio on this page", the same advice appears
+  below it, and "Download MP3 of this tab" shows the advice instead of
+  starting a download that can only fail.
+- Helper: the "probe" command adds "noVideo": true to its answer for such
+  pages.
+- Tests: pmp3tests covers recognising the "no video" errors; test_length.mjs
+  the popup's new line.
+
 ## 0.1.30
 
 - The download progress window no longer covers the taskbar's clock, date and

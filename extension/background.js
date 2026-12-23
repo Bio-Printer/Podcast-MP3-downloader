@@ -669,7 +669,7 @@ async function probeLength(url) {
         const r = await native({ cmd: "probe", url });
         const v = r.ok
           ? { ok: true, duration: Number(r.duration) || 0, live: !!r.live, source: "yt-dlp", at: Date.now() }
-          : { ok: false, error: r.error || "", at: Date.now() };
+          : { ok: false, error: r.error || "", noVideo: !!r.noVideo, at: Date.now() };
         // (a helper that is missing or too old to know "probe" is not the video's fault)
         if (r.ok || !(r.notInstalled || /unknown command/i.test(r.error || "")))
           await chrome.storage.session.set({ ["len:" + url]: v }).catch(() => {});

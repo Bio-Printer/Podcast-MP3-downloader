@@ -129,6 +129,16 @@ void removeJobHandover(const std::string& id) {
     for (const fs::path& f : {jobCookieFile(id), jobUserAgentFile(id), jobRumbleInfoFile(id)}) fs::remove(f, ec);
 }
 
+const char* const kNoVideoPageText =
+    "This page has no video or audio to download - it looks like a written article. To listen to an article, "
+    "use the Report to MP3 extension instead (its button is \"Create MP3 of this page\").";
+
+bool isNoVideoPage(const std::string& toolError) {
+    const std::string t = toLower(toolError);
+    return t.find("unsupported url") != std::string::npos ||
+           (t.find("[generic]") != std::string::npos && t.find("no video formats found") != std::string::npos);
+}
+
 bool isNetworkError(const std::string& toolError) {
     const std::string t = toLower(toolError);
     // Cloudflare's "checking your browser" page (HTTP 503/403) is not a
@@ -635,6 +645,8 @@ JobStatus JobRunner::run() {
                 fail("The site refused the request (HTTP 403, usually its bot protection). Open the video in Edge, "
                      "wait for it to play, then try again; if it keeps failing, use \"Update yt-dlp\". Details: " +
                      lastErrorLine(errText));
+            else if (isNoVideoPage(errText))
+                fail(kNoVideoPageText);
             else
                 fail("Could not read the video page. " + lastErrorLine(errText));
             return status_;
@@ -644,7 +656,8 @@ JobStatus JobRunner::run() {
             fail(siteOf(req_.url) == "telegram"
                      ? "This Telegram post has no video of its own (only videos posted in public channels can be "
                        "downloaded). If it links to a video on another site, open that link and middle-click the video."
-                     : "yt-dlp read the page but found no video on it. " + lastErrorLine(errText));
+                     : isNoVideoPage(errText) ? std::string(kNoVideoPageText)
+                                              : "yt-dlp read the page but found no video on it. " + lastErrorLine(errText));
             return status_;
         }
         if (!parseVideoInfo(probeJson, info, perr)) {

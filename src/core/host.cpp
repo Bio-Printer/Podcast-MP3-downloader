@@ -490,6 +490,8 @@ std::string handleHostRequest(const std::string& requestJson) {
                 reply["live"] = len.live;
             } else {
                 reply["error"] = err;
+                // A page without any video (e.g. an article): the popup says so before a download is tried.
+                if (isNoVideoPage(err)) reply["noVideo"] = true;
             }
         } else if (cmd == "jobs") {
             json arr = json::array();

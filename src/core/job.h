@@ -95,6 +95,12 @@ std::vector<JobStatus> listRecentJobs(size_t max);
 // timed out, or the server had a temporary problem (HTTP 5xx). Such errors
 // are worth trying again after a pause (e.g. while switching networks).
 bool isNetworkError(const std::string& toolError);
+// True if yt-dlp's error output says the page has no video or audio it can
+// find: "Unsupported URL" (no site-specific reader, and its general reader
+// found no player either), e.g. a written news article.
+bool isNoVideoPage(const std::string& toolError);
+// What to tell the user then (also suggests Report to MP3 for articles).
+extern const char* const kNoVideoPageText;
 // Seconds to wait before network retry number n (0 = first retry); -1 when
 // it is time to give up (after about 3.5 minutes in all).
 int networkRetryDelay(int attempt);

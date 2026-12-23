@@ -274,6 +274,15 @@ static void testNetworkErrors() {
     CHECK(!isNetworkError("ERROR: [generic] Got HTTP Error 503 caused by Cloudflare anti-bot challenge"));
     CHECK(!isNetworkError("ERROR: [youtube] abc: Video unavailable"));
     CHECK(!isNetworkError(""));
+    // A page with no video at all (a written article): a clear message instead of yt-dlp's.
+    CHECK(isNoVideoPage("WARNING: [generic] Falling back on generic information extractor\n"
+                        "ERROR: Unsupported URL: https://www.zerohedge.com/geopolitical/uk-warns-saudis"));
+    CHECK(isNoVideoPage("yt-dlp could not read the video (exit code 1): ERROR: Unsupported URL: https://x.org/a"));
+    CHECK(isNoVideoPage("ERROR: [generic] Unable to extract: No video formats found!"));
+    CHECK(!isNoVideoPage("ERROR: [youtube] abc: Video unavailable"));
+    CHECK(!isNoVideoPage("ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found"));
+    CHECK(!isNoVideoPage(""));
+    CHECK(std::string(kNoVideoPageText).find("Report to MP3") != std::string::npos);
     int total = 0, n = 0;
     for (; networkRetryDelay(n) >= 0; ++n) total += networkRetryDelay(n);
     CHECK_EQ(n, kNetworkRetries);

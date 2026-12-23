@@ -33,7 +33,8 @@ function escapeHtml(s) {
 
 // ---- the length of the MP3 this tab gives -----------------------------------
 // tabLen: { duration } (seconds, before the speed change), { live },
-// { choices: n }, { checking }, { unknown }, { none }; null = not asked yet.
+// { choices: n }, { checking }, { unknown }, { none }, { article } (yt-dlp
+// found no video or audio on the page at all); null = not asked yet.
 let tabLen = null;
 let currentSpeed = DEFAULTS.speed;
 
@@ -50,6 +51,7 @@ function lengthLine(len, speed) {
   const muted = (t) => `<span class="muted">${t}</span>`;
   if (!len || len.checking) return head + muted(len && len.slow ? "asking yt-dlp..." : "checking...");
   if (len.none) return head + muted("this tab has no video");
+  if (len.article) return head + muted("no video or audio on this page");
   if (len.live) return head + muted("a live stream has no set length");
   if (len.choices) return head + muted(`${len.choices} videos here, each length is in the list`);
   if (!(len.duration > 0)) return head + muted("not known until the download starts");
@@ -77,14 +79,15 @@ async function loadLength() {
   showLength();
   const tab = await myTab;
   const r = await bg({ type: "tabLength", tab });
-  if (!r.ok) tabLen = r.none ? { none: true } : { unknown: true };
+  if (!r.ok) tabLen = r.none ? { none: true } : r.noVideo ? { article: true } : { unknown: true };
   else if (r.needsProbe) {
     tabLen = { checking: true, slow: true };
     showLength();
     const p = await bg({ type: "probeLength", url: r.url });
-    tabLen = p.ok ? { duration: p.duration, live: p.live } : { unknown: true };
+    tabLen = p.ok ? { duration: p.duration, live: p.live } : p.noVideo ? { article: true } : { unknown: true };
   } else tabLen = r;
   showLength();
+  if (tabLen.article) notice(NO_VIDEO_TEXT);
 }
 
 async function renderSpeeds() {
@@ -326,7 +329,13 @@ const myTab = chrome.tabs
   .then(([t]) => (t && /^https?:/i.test(t.url || "") ? { id: t.id, url: t.url, title: t.title || "" } : null))
   .catch(() => null);
 
+const NO_VIDEO_TEXT =
+  "This page has no video or audio to download &ndash; it looks like a written article. " +
+  "To listen to it, use the <b>Report to MP3</b> extension instead (its <b>Create MP3 of this page</b> button).";
+
 async function sendTab(format, speeds) {
+  // yt-dlp has already found nothing to download here: say so instead of starting a job that fails.
+  if (tabLen && tabLen.article) return notice(NO_VIDEO_TEXT);
   notice("Starting...", true);
   const reply = await bg({ type: "sendTab", format, speeds, tab: await myTab });
   if (!reply.ok) notice(escapeHtml(reply.error || "Could not start"));

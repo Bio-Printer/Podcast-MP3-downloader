@@ -76,6 +76,7 @@ eq(strip(ctx.lengthLine({ checking: true }, 1.5)), "MP3 length: checking...", "c
 eq(strip(ctx.lengthLine({ checking: true, slow: true }, 1.5)), "MP3 length: asking yt-dlp...", "asking yt-dlp");
 eq(strip(ctx.lengthLine({ live: true }, 1.5)), "MP3 length: a live stream has no set length", "live line");
 eq(strip(ctx.lengthLine({ choices: 3 }, 1.5)), "MP3 length: 3 videos here, each length is in the list", "choices");
+eq(strip(ctx.lengthLine({ article: true }, 1.5)), "MP3 length: no video or audio on this page", "article (no video)");
 eq(strip(ctx.lengthLine({ unknown: true }, 1.5)), "MP3 length: not known until the download starts", "unknown");
 eq(strip(ctx.lengthLine({ none: true }, 1.5)), "MP3 length: this tab has no video", "no video");
 
