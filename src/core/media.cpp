@@ -433,6 +433,12 @@ std::string videoFilter(double speed) {
     return buf;
 }
 
+std::string coverFilter() {
+    const std::string n = std::to_string(kCoverSize);
+    return "scale=" + n + ":" + n + ":force_original_aspect_ratio=decrease:flags=lanczos,pad=" + n + ":" + n +
+           ":(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuvj420p";
+}
+
 std::string balanceFilter(double balance) {
     if (std::fabs(balance) < 0.005) return "";
     // Ratio louder/quieter = 1 + |balance|, split evenly in loudness.

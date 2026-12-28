@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.33
+
+- The cover picture in each MP3 is now a 600 x 600 square. A wide (16:9)
+  thumbnail is fitted inside the square with black bars above and below, so
+  nothing is cut off (earlier: up to 800 pixels wide, same shape as the
+  thumbnail). Car stereos and phone players expect square album art.
+- The cover JPEG now has the standard JFIF header that some strict players
+  look for. It is still stored the same way otherwise: ID3v2.3, one picture,
+  marked as the front cover.
+- Tests: pmp3tests checks the cover picture settings.
+
 ## 0.1.32
 
 - Many downloads can be queued without slowing the computer down. yt-dlp,

@@ -104,6 +104,12 @@ std::vector<ChannelLevel> parseChannelLevels(const std::string& ffmpegStderr);
 std::string describeChannelLevels(const std::vector<ChannelLevel>& levels);
 // ffmpeg -vf for MP4 output: the picture sped up to match the sound. "" at 1x.
 std::string videoFilter(double speed);
+// Size (pixels per side) of the square cover picture put into MP3 files.
+constexpr int kCoverSize = 600;
+// ffmpeg -vf for the MP3 cover picture: the whole thumbnail fitted into a
+// kCoverSize square with black bars (nothing cut off), square pixels so the
+// JPEG gets its standard JFIF header, and the colour layout JPEG players expect.
+std::string coverFilter();
 // yt-dlp format choice for MP4 output: picture up to 720p (H.264 preferred) plus the best sound.
 extern const char* const kVideoFormatSelector;
 extern const char* const kVideoFormatSort;

@@ -882,8 +882,7 @@ JobStatus JobRunner::run() {
                 a.insert(a.end(), {"-c:a", "libmp3lame", "-b:a", std::to_string(req_.bitrateKbps) + "k", "-ar",
                                    "44100", "-ac", "2"});
                 if (cover)
-                    a.insert(a.end(), {"-c:v", "mjpeg", "-q:v", "3", "-vf",
-                                       "scale='min(800,iw)':-2:flags=lanczos,format=yuvj420p", "-disposition:v:0",
+                    a.insert(a.end(), {"-c:v", "mjpeg", "-q:v", "3", "-vf", coverFilter(), "-disposition:v:0",
                                        "attached_pic", "-metadata:s:v:0", "title=Album cover", "-metadata:s:v:0",
                                        "comment=Cover (front)"});
                 a.insert(a.end(), {"-id3v2_version", "3", "-write_id3v1", "1", "-progress", "pipe:1", "-nostats",

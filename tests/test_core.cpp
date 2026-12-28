@@ -338,6 +338,8 @@ static void testRumbleEmbed() {
     CHECK_EQ(url, std::string("https://rumble.com/hls-vod/5e_G1c920x8/playlist.m3u8"));
     CHECK_EQ(videoFilter(1.0), std::string(""));
     CHECK_EQ(videoFilter(1.5), std::string("setpts=PTS/1.5"));
+    CHECK_EQ(coverFilter(), std::string("scale=600:600:force_original_aspect_ratio=decrease:flags=lanczos,"
+                                        "pad=600:600:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuvj420p"));
     CHECK_EQ(normalizeFormat("MP4"), std::string("mp4"));
     CHECK_EQ(normalizeFormat(""), std::string("mp3"));
     CHECK_EQ(normalizeFormat("wav"), std::string("mp3"));
