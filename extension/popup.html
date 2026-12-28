@@ -61,6 +61,21 @@
     </select>
   </section>
 
+  <section class="row">
+    <label for="maxParallel" class="label" title="How many downloads run at the same time. More downloads wait in their progress window and start, in order, as soon as one finishes. Downloads always run at low priority, so the computer stays responsive.">Downloads at once</label>
+    <select id="maxParallel">
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3">3 (default)</option>
+      <option value="4">4</option>
+      <option value="5">5</option>
+      <option value="6">6</option>
+      <option value="8">8</option>
+      <option value="10">10</option>
+      <option value="15">15</option>
+    </select>
+  </section>
+
   <button id="sendTab" class="primary">Download MP3 of this tab</button>
   <div class="hintrow">
     <p class="hint">Or <b>middle-click</b> any video on Rumble, YouTube, X or Telegram (also embedded).</p>

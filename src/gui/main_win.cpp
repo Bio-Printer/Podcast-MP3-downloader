@@ -350,7 +350,9 @@ void onStatus(const JobStatus& s) {
         std::string title = s.title.empty() ? s.url : s.title;
         if (!s.channel.empty()) title = s.channel + " - " + title;
         setText(IDC_TITLE, title);
-        std::wstring caption = W((s.state == JobState::Done ? std::string("Done") : std::to_string((int)s.percent) + "%") +
+        std::wstring caption = W((s.state == JobState::Done     ? std::string("Done")
+                                  : s.state == JobState::Queued ? std::string("Waiting")
+                                                                : std::to_string((int)s.percent) + "%") +
                                  " - " PMP3_PRODUCT_NAME " v" PMP3_VERSION " - " PMP3_BUILDER_NAME);
         SetWindowTextW(g.hwnd, caption.c_str());
     }
@@ -827,6 +829,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     std::vector<std::string> args;
     for (int i = 0; i < argc; ++i) args.push_back(narrow(wargv[i]));
     LocalFree(wargv);
+
+    // The windows answer at once even when many downloads are running: this
+    // process only shows progress and waits for its tools (yt-dlp, deno,
+    // ffmpeg), which run at idle priority (see Process::setLowPriority).
+    raiseOwnPriority();
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_BAR_CLASSES};

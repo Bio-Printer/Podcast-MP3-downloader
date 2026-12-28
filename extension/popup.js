@@ -3,7 +3,7 @@
 "use strict";
 
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 2.5];
-const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0, channelDebug: false };
+const DEFAULTS = { speed: 1.5, bitrateKbps: 192, volume: 1.25, balance: 0, channelDebug: false, maxParallel: 3 };
 const manifest = chrome.runtime.getManifest();
 const myVersion = manifest.version_name || manifest.version;
 const $ = (id) => document.getElementById(id);
@@ -110,6 +110,8 @@ async function renderSpeeds() {
   renderPairs();
   showLength();
   $("bitrate").value = String(p.bitrateKbps);
+  $("maxParallel").value = String(p.maxParallel);
+  if (!$("maxParallel").value) $("maxParallel").value = "3";
   $("volume").value = String(p.volume);
   showVolume(p.volume);
   $("balance").value = String(Number(p.balance) || 0);
@@ -240,6 +242,12 @@ $("bitrate").addEventListener("change", async () => {
   const v = Number($("bitrate").value);
   await chrome.storage.local.set({ bitrateKbps: v });
   native({ cmd: "setSettings", settings: { bitrateKbps: v } });
+});
+
+$("maxParallel").addEventListener("change", async () => {
+  const v = Number($("maxParallel").value);
+  await chrome.storage.local.set({ maxParallel: v });
+  native({ cmd: "setSettings", settings: { maxParallel: v } });
 });
 
 async function showVersions() {

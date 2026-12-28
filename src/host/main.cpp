@@ -237,6 +237,9 @@ static int realMain(const std::vector<std::string>& a) {
 
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+    // Edge's clicks reach the jobs through this helper; it answers at
+    // above-normal priority while the downloads (its tools) run at idle.
+    pmp3::raiseOwnPriority();
     std::vector<std::string> a;
     for (int i = 0; i < argc; ++i) a.push_back(narrow(argv[i]));
     return realMain(a);

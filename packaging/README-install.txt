@@ -72,6 +72,11 @@ USING IT
   selected one is outlined in green).
 - The progress window closes itself 30 seconds after finishing. Click
   anywhere in it to keep it open.
+- Queue as many downloads as you like: 3 run at the same time (change it
+  under "Downloads at once" in the toolbar popup, 1 to 15); the others say
+  "Waiting" and start, in order, as soon as one finishes. Downloads run at
+  low priority (yt-dlp, deno and ffmpeg), so Edge and the progress windows
+  stay quick even while several are running.
 - Or paste a link into PodcastMP3.exe directly (no Edge needed). It has the
   same speed, quality, volume boost and left / right balance settings.
 - MP3 files go to   C:\Tmp\Audio   (change it in PodcastMP3.exe), named

@@ -334,6 +334,7 @@ static bool probeMediaLength(const std::string& url, MediaLength& len, std::stri
     const std::string deno = denoPath();
     if (!deno.empty()) args.insert(args.begin() + 1, {"--js-runtimes", "deno:" + deno});
     Process p;
+    p.setLowPriority(false);  // the popup is waiting for the answer
     if (!p.start(args, err)) return false;
     std::atomic<bool> done{false}, timedOut{false};
     std::thread watchdog([&] {

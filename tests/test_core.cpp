@@ -1,5 +1,6 @@
 // Unit tests for the portable core. Run: pmp3tests  (exit code 0 = all passed)
 
+#include "../src/core/childproc.h"
 #include "../src/core/host.h"
 #include "../src/core/job.h"
 #include "../src/core/media.h"
@@ -8,7 +9,11 @@
 #include "../src/core/updater.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <thread>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -400,6 +405,22 @@ static void testSettings() {
     CHECK_EQ(s.balance, 0.0);
     CHECK(!s.outputDir.empty());
     CHECK(toPath(s.outputDir) == defaultOutputDir());
+    // Downloads at once: default 3, 1..15.
+    CHECK_EQ(Settings().maxParallel, 3);
+    applySettingsJson(s, R"({"maxParallel": 6})");
+    normalizeSettings(s);
+    CHECK_EQ(s.maxParallel, 6);
+    CHECK(settingsToJson(s).find("\"maxParallel\": 6") != std::string::npos);
+    CHECK_EQ(requestFromSettings(s, "https://example.com/v").maxParallel, 6);
+    applySettingsJson(s, R"({"maxParallel": 0})");
+    normalizeSettings(s);
+    CHECK_EQ(s.maxParallel, 3);
+    applySettingsJson(s, R"({"maxParallel": 40})");
+    normalizeSettings(s);
+    CHECK_EQ(s.maxParallel, 3);
+    applySettingsJson(s, R"({"maxParallel": 15})");
+    normalizeSettings(s);
+    CHECK_EQ(s.maxParallel, 15);
     Settings old;
     old.fileNameTemplate = "{channel} - {title}{speedtag}";
     normalizeSettings(old);
@@ -617,7 +638,150 @@ static void testCornerPlacement() {
     CHECK_EQ(r.top, 0);
 }
 
+// Waits up to ~5 s for pred().
+template <class F>
+static bool eventually(F pred) {
+    for (int i = 0; i < 250; ++i) {
+        if (pred()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return pred();
+}
+
+static void testDownloadSlots() {
+#ifndef _WIN32
+    // Private data folder, so a real Podcast MP3 on this machine is not involved.
+    const char* oldData = std::getenv("XDG_DATA_HOME");
+    const std::string keepData = oldData ? oldData : "";
+    fs::path dir = fs::temp_directory_path() / ("pmp3-slots-" + newJobId());
+    fs::create_directories(dir);
+    setenv("XDG_DATA_HOME", pathToUtf8(dir).c_str(), 1);
+
+    // Tools run at nice 10 unless told otherwise.
+    {
+        std::string out, err;
+        const int base = std::atoi([] {
+            std::string o, e;
+            Process p;
+            p.setLowPriority(false);
+            if (!p.start({"nice"}, e)) return std::string("-100");
+            std::string line;
+            while (p.readLine(line)) o += line;
+            p.wait();
+            return o;
+        }().c_str());
+        CHECK(base >= 0);
+        CHECK_EQ(runCapture({"nice"}, out, err), 0);
+        CHECK_EQ(std::atoi(out.c_str()), std::min(19, base + 10));
+    }
+
+    CHECK(startsWith(waitingText(3), "Waiting: 3 downloads are running"));
+    CHECK(startsWith(waitingText(1), "Waiting: another download is running"));
+    {
+        DownloadSlot a, b, c;
+        CHECK(a.tryAcquire(2));
+        CHECK(a.held());
+        CHECK(b.tryAcquire(2));
+        CHECK(!c.tryAcquire(2));  // both taken
+        CHECK(!c.held());
+        CHECK(c.tryAcquire(3));   // a higher limit has room
+        c.release();
+        b.release();
+        CHECK(c.tryAcquire(2));   // b's slot is free again
+        // A waiting acquire() ends when a slot frees up ...
+        std::atomic<bool> got{false};
+        std::thread t([&] { got = b.acquire(2); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        CHECK(!got);
+        a.release();
+        t.join();
+        CHECK(got);
+        CHECK(b.held());
+        // ... or when it is woken (cancel).
+        DownloadSlot d;
+        std::atomic<int> result{-1};
+        std::thread t2([&] { result = d.acquire(2) ? 1 : 0; });
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        CHECK_EQ(result.load(), -1);
+        d.wake();
+        t2.join();
+        CHECK_EQ(result.load(), 0);
+        CHECK(!d.held());
+    }
+
+    // A job with all slots taken waits ("Waiting: ..."), and can be cancelled.
+    {
+        DownloadSlot busy;
+        CHECK(busy.tryAcquire(1));
+        JobRequest req;
+        req.id = newJobId();
+        req.url = "https://example.invalid/video";
+        req.outputDir = pathToUtf8(dir / "out");
+        req.maxParallel = 1;
+        std::mutex m;
+        std::vector<JobStatus> seen;
+        JobRunner runner(req, [&](const JobStatus& s) {
+            std::lock_guard<std::mutex> lock(m);
+            seen.push_back(s);
+        }, nullptr);
+        JobStatus final;
+        std::thread t([&] { final = runner.run(); });
+        CHECK(eventually([&] {
+            std::lock_guard<std::mutex> lock(m);
+            return !seen.empty() && seen.back().state == JobState::Queued &&
+                   startsWith(seen.back().message, "Waiting: another download");
+        }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        {
+            std::lock_guard<std::mutex> lock(m);
+            CHECK(seen.back().state == JobState::Queued);  // still waiting
+        }
+        runner.cancel();
+        t.join();
+        CHECK(final.state == JobState::Cancelled);
+    }
+    // Once the slot is free the job goes on (here it fails at once: the
+    // address cannot be reached, or yt-dlp is missing).
+    {
+        auto busy = std::make_unique<DownloadSlot>();
+        CHECK(busy->tryAcquire(1));
+        JobRequest req;
+        req.id = newJobId();
+        req.url = "https://example.invalid/video";
+        req.outputDir = pathToUtf8(dir / "out");
+        req.maxParallel = 1;
+        std::atomic<bool> queued{false};
+        JobRunner runner(req, [&](const JobStatus& s) {
+            if (s.state == JobState::Queued) queued = true;
+        }, nullptr);
+        JobStatus final;
+        std::thread t([&] { final = runner.run(); });
+        CHECK(eventually([&] { return queued.load(); }));
+        busy.reset();  // the other download ends
+        // Gives up quickly unless a network retry starts; cancel to be sure.
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        runner.cancel();
+        t.join();
+        CHECK(final.state == JobState::Failed || final.state == JobState::Cancelled);
+        std::string log;
+        CHECK(readTextFile(logsDir() / (req.id + ".log"), log));
+        CHECK(log.find("Starting after waiting") != std::string::npos);
+        // ... and gave its slot back.
+        DownloadSlot after;
+        CHECK(after.tryAcquire(1));
+    }
+
+    if (oldData)
+        setenv("XDG_DATA_HOME", keepData.c_str(), 1);
+    else
+        unsetenv("XDG_DATA_HOME");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+#endif
+}
+
 int main() {
+    testDownloadSlots();
     testCornerPlacement();
     testMediaLength();
     testChannelDebug();

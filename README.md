@@ -126,11 +126,14 @@ Extension service worker (background.js)
    │ native messaging (JSON over stdin/stdout)
 podcastmp3-host.exe             registered under HKCU\Software\Microsoft\Edge\NativeMessagingHosts
    │ starts, then exits
-PodcastMP3.exe --job ...        small progress window, runs the job:
+PodcastMP3.exe --job ...        small progress window (above-normal priority), runs the job:
+   ├─ waits for one of the "downloads at once" slots (default 3; named mutexes)
    ├─ yt-dlp -J <url>            read title/channel/date/formats
    ├─ yt-dlp -f <best audio, smallest video> --write-thumbnail
    ├─ ffmpeg rubberband=tempo=1.5 → libmp3lame 192k stereo + ID3 + cover
    └─ add WOAS/COMM frames, move to C:\Tmp\Audio as "<date> 1.5x <title>.mp3"
+   (yt-dlp, deno and ffmpeg run in a job object at idle CPU priority,
+    with low disk and memory priority)
 Job status: %LOCALAPPDATA%\PodcastMP3\jobs\<id>.json (the popup reads these)
 ```
 

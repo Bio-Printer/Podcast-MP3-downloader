@@ -102,6 +102,7 @@ void normalizeSettings(Settings& s) {
     // 8 was the default before 0.1.5; treat it as "use the current default".
     if (s.autoCloseSeconds < 0 || s.autoCloseSeconds > 3600 || s.autoCloseSeconds == 8)
         s.autoCloseSeconds = Settings().autoCloseSeconds;
+    if (s.maxParallel < 1 || s.maxParallel > kMaxDownloadSlots) s.maxParallel = Settings().maxParallel;
     if (trim(s.outputDir).empty() || toPath(s.outputDir) == oldDefaultOutputDir())
         s.outputDir = pathToUtf8(defaultOutputDir());
 }
@@ -112,7 +113,8 @@ std::string settingsToJson(const Settings& s) {
               {"balance", s.balance},
               {"channelDebug", s.channelDebug},
               {"tempoEngine", s.tempoEngine},
-              {"fileNameTemplate", s.fileNameTemplate}, {"autoCloseSeconds", s.autoCloseSeconds}};
+              {"fileNameTemplate", s.fileNameTemplate}, {"autoCloseSeconds", s.autoCloseSeconds},
+              {"maxParallel", s.maxParallel}};
     return j.dump(2);
 }
 
@@ -131,6 +133,7 @@ void applySettingsJson(Settings& s, const std::string& text) {
         s.fileNameTemplate = j["fileNameTemplate"].get<std::string>();
     if (j.contains("autoCloseSeconds") && j["autoCloseSeconds"].is_number())
         s.autoCloseSeconds = j["autoCloseSeconds"].get<int>();
+    if (j.contains("maxParallel") && j["maxParallel"].is_number()) s.maxParallel = j["maxParallel"].get<int>();
 }
 
 Settings loadSettings() {

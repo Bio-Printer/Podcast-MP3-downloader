@@ -115,6 +115,7 @@ JobRequest requestFromSettings(const Settings& s, const std::string& url) {
     r.outputDir = s.outputDir;
     r.tempoEngine = s.tempoEngine;
     r.fileNameTemplate = s.fileNameTemplate;
+    r.maxParallel = s.maxParallel;
     return r;
 }
 
@@ -263,6 +264,11 @@ static std::string fmtSeconds(double s) {
 }
 
 void JobRunner::update() {
+    std::lock_guard<std::mutex> lock(statusMutex_);
+    publish();
+}
+
+void JobRunner::publish() {
     status_.updatedEpoch = nowEpochSeconds();
     writeTextFileAtomic(jobStatusFile(req_.id), jobStatusToJson(status_));
     if (onUpdate_) onUpdate_(status_);
@@ -288,6 +294,7 @@ void JobRunner::fail(const std::string& error) {
 void JobRunner::cancel() {
     cancelled_ = true;
     std::lock_guard<std::mutex> lock(procMutex_);
+    if (slot_) slot_->wake();
     if (current_) current_->kill();
 }
 
@@ -384,6 +391,12 @@ static std::string networkFailText(const std::string& url, const std::string& de
            details;
 }
 
+std::string waitingText(int slots) {
+    if (slots <= 1) return "Waiting: another download is running. This one starts when it is done.";
+    return "Waiting: " + std::to_string(slots) +
+           " downloads are running. This one starts when one of them is done.";
+}
+
 JobStatus JobRunner::run() {
     started_ = std::chrono::steady_clock::now();
     double tRead = 0, tDownload = 0, tConvert = 0;
@@ -394,11 +407,17 @@ JobStatus JobRunner::run() {
     // Lets the browser extension cancel us by creating <id>.cancel.
     std::atomic<bool> watching{true};
     std::thread watcher([this, &watching] {
-        while (watching) {
+        for (int tick = 1; watching; ++tick) {
             std::error_code ec;
             if (fs::exists(jobCancelFile(req_.id), ec)) {
                 cancel();
                 fs::remove(jobCancelFile(req_.id), ec);
+            }
+            // A job waiting for a download slot rewrites its status file
+            // every minute, so it still counts as running (e.g. Update waits).
+            if (tick % 150 == 0) {
+                std::lock_guard<std::mutex> lock(statusMutex_);
+                if (waiting_) publish();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(400));
         }
@@ -415,6 +434,50 @@ JobStatus JobRunner::run() {
     if (!looksLikeUrl(req_.url)) {
         fail("That does not look like a web address: " + req_.url);
         return status_;
+    }
+
+    // Only req_.maxParallel downloads run at once (all progress windows
+    // together); this one waits until another is done. Waiting jobs start in
+    // the order they were queued. The slot is given back when run() ends.
+    DownloadSlot slot;
+    {
+        std::lock_guard<std::mutex> lock(procMutex_);
+        slot_ = &slot;
+    }
+    struct ForgetSlot {
+        JobRunner& r;
+        ~ForgetSlot() {
+            std::lock_guard<std::mutex> lock(r.procMutex_);
+            r.slot_ = nullptr;
+        }
+    } forgetSlot{*this};
+    if (cancelled_) {
+        fail("Cancelled");
+        return status_;
+    }
+    const int slots = std::max(1, std::min(kMaxDownloadSlots, req_.maxParallel));
+    if (!slot.tryAcquire(slots)) {
+        const auto waitStart = std::chrono::steady_clock::now();
+        log("Waiting: " + std::to_string(slots) + (slots == 1 ? " download is" : " downloads are") +
+            " already running (the most at once)");
+        {
+            std::lock_guard<std::mutex> lock(statusMutex_);
+            status_.state = JobState::Queued;
+            status_.message = waitingText(slots);
+            waiting_ = true;
+            publish();
+        }
+        const bool got = slot.acquire(slots);
+        {
+            std::lock_guard<std::mutex> lock(statusMutex_);
+            waiting_ = false;
+        }
+        if (!got || cancelled_) {
+            fail("Cancelled");
+            return status_;
+        }
+        log("Starting after waiting " + fmtSeconds(secondsSince(waitStart)) + " for another download to finish");
+        started_ = std::chrono::steady_clock::now();  // the times in the log count from here
     }
 
     const std::string ytdlp = ytDlpPath();

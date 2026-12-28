@@ -14,6 +14,7 @@
 namespace pmp3 {
 
 class Process;
+class DownloadSlot;
 
 enum class JobState { Queued, Probing, Downloading, Converting, Done, Failed, Cancelled };
 const char* jobStateName(JobState s);
@@ -34,6 +35,7 @@ struct JobRequest {
     std::string fileNameTemplate = "{date} {speed}x {title}";
     std::string source = "app";  // "app", "extension", "cli"
     std::string format = "mp3";  // "mp3" (audio) or "mp4" (video with the same speed/volume changes)
+    int maxParallel = 3;  // downloads at once (Settings::maxParallel); this job waits for a free slot
     bool video() const { return format == "mp4"; }
 };
 
@@ -109,6 +111,9 @@ const int kNetworkRetries = 10;
 std::string urlHost(const std::string& url);
 void pruneOldJobs(size_t keep);
 
+// Status text of a job waiting for one of `slots` running downloads.
+std::string waitingText(int slots);
+
 class JobRunner {
 public:
     using UpdateFn = std::function<void(const JobStatus&)>;
@@ -129,7 +134,8 @@ private:
     // while it fails with a network error. "what" is the status text.
     bool runStepRetrying(const std::vector<std::string>& args, const std::function<void(const std::string&)>& onLine,
                          std::string& stderrOut, int& exitCode, const std::string& what);
-    void update();
+    void update();    // writes the status file and reports it (takes statusMutex_)
+    void publish();   // the same, statusMutex_ already held
     void fail(const std::string& error);
     void log(const std::string& line);
 
@@ -140,6 +146,9 @@ private:
     std::atomic<bool> cancelled_{false};
     std::mutex procMutex_;
     Process* current_ = nullptr;
+    DownloadSlot* slot_ = nullptr;  // while waiting for a free download slot (procMutex_)
+    std::mutex statusMutex_;
+    bool waiting_ = false;  // waiting for a slot; the cancel watcher keeps the status file fresh (statusMutex_)
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
 };
 

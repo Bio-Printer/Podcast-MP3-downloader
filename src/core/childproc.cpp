@@ -1,8 +1,10 @@
 #include "childproc.h"
 
+#include "settings.h"
 #include "util.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 
 #ifdef _WIN32
@@ -13,6 +15,8 @@
 #else
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -57,6 +61,72 @@ static std::wstring buildCommandLine(const std::vector<std::string>& args) {
     return widen(cmd);
 }
 
+// ---- priority ----------------------------------------------------------
+
+// CPU priority class of the tools (yt-dlp, deno, ffmpeg): they only get the
+// processor when nothing at normal priority wants it, so Edge, new progress
+// windows and everything else the user does come first.
+static const DWORD kToolPriorityClass = IDLE_PRIORITY_CLASS;
+
+// Low disk (I/O) and memory priority for one process. Neither is inherited
+// reliably by the programs a tool starts, so this is applied to every
+// process that joins a tool's job object (see toolJobPort). Best effort:
+// failures are ignored (older Windows, missing rights).
+static void lowerIoAndMemoryPriority(HANDLE process) {
+    // ProcessIoPriority (33) = IoPriorityLow (1), as Task Manager's
+    // "Low" disk priority / Windows' own background work. Lowering needs no
+    // privilege.
+    using NtSetInformationProcessFn = LONG(WINAPI*)(HANDLE, ULONG, PVOID, ULONG);
+    static const auto ntSet = (NtSetInformationProcessFn)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),
+                                                                              "NtSetInformationProcess");
+    if (ntSet) {
+        ULONG io = 1;
+        ntSet(process, 33, &io, sizeof(io));
+    }
+    // SetProcessInformation(ProcessMemoryPriority (0), MEMORY_PRIORITY_LOW
+    // (2)): the tool's memory is the first to be moved out when memory runs
+    // short. Windows 8 and newer.
+    using SetProcessInformationFn = BOOL(WINAPI*)(HANDLE, int, LPVOID, DWORD);
+    static const auto setInfo = (SetProcessInformationFn)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+                                                                              "SetProcessInformation");
+    if (setInfo) {
+        struct {
+            ULONG MemoryPriority;
+        } mem{2};
+        setInfo(process, 0, &mem, sizeof(mem));
+    }
+}
+
+// One completion port for all tool job objects of this process: Windows
+// reports each process that joins a job there (the tool itself and every
+// program it starts, e.g. the real yt-dlp process behind yt-dlp.exe, deno
+// and ffmpeg), and a background thread lowers its disk and memory
+// priority. The CPU priority is enforced by the job itself.
+static HANDLE toolJobPort() {
+    static HANDLE port = [] {
+        HANDLE p = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 1);
+        if (p) {
+            std::thread([p] {
+                DWORD msg = 0;
+                ULONG_PTR key = 0;
+                LPOVERLAPPED ov = nullptr;
+                while (GetQueuedCompletionStatus(p, &msg, &key, &ov, INFINITE)) {
+                    if (msg != JOB_OBJECT_MSG_NEW_PROCESS) continue;
+                    HANDLE h = OpenProcess(PROCESS_SET_INFORMATION, FALSE, (DWORD)(ULONG_PTR)ov);
+                    if (h) {
+                        lowerIoAndMemoryPriority(h);
+                        CloseHandle(h);
+                    }
+                }
+            }).detach();
+        }
+        return p;
+    }();
+    return port;
+}
+
+void raiseOwnPriority() { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); }
+
 static std::string lastErrorText(const char* what) {
     DWORD code = GetLastError();
     wchar_t* msg = nullptr;
@@ -79,6 +149,7 @@ struct Process::Impl {
     std::string buffer;
     bool eof = false;
     std::atomic<bool> killed{false};
+    bool lowPriority = true;
 
     ~Impl() {
         if (errThread.joinable()) errThread.join();
@@ -135,7 +206,21 @@ bool Process::start(const std::vector<std::string>& args, std::string& err) {
     if (impl_->job) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (impl_->lowPriority) {
+            // Every process in the job (the tool and all it starts) runs at
+            // the tool priority and cannot raise it.
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+            info.BasicLimitInformation.PriorityClass = kToolPriorityClass;
+        }
         SetInformationJobObject(impl_->job, JobObjectExtendedLimitInformation, &info, sizeof(info));
+        if (impl_->lowPriority) {
+            if (HANDLE port = toolJobPort()) {
+                JOBOBJECT_ASSOCIATE_COMPLETION_PORT acp{};
+                acp.CompletionKey = impl_->job;
+                acp.CompletionPort = port;
+                SetInformationJobObject(impl_->job, JobObjectAssociateCompletionPortInformation, &acp, sizeof(acp));
+            }
+        }
     }
 
     std::wstring cmd = buildCommandLine(args);
@@ -146,7 +231,7 @@ bool Process::start(const std::vector<std::string>& args, std::string& err) {
     PROCESS_INFORMATION pi{};
     BOOL ok = CreateProcessW(appName, &cmd[0], nullptr, nullptr, TRUE,
                              CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT |
-                                 CREATE_UNICODE_ENVIRONMENT,
+                                 CREATE_UNICODE_ENVIRONMENT | (impl_->lowPriority ? kToolPriorityClass : 0),
                              nullptr, nullptr, &si.StartupInfo, &pi);
     DeleteProcThreadAttributeList(attrList);
     CloseHandle(outWrite);
@@ -157,6 +242,8 @@ bool Process::start(const std::vector<std::string>& args, std::string& err) {
         return false;
     }
     if (impl_->job) AssignProcessToJobObject(impl_->job, pi.hProcess);
+    // Before it runs; the job's completion port catches what it starts.
+    if (impl_->lowPriority) lowerIoAndMemoryPriority(pi.hProcess);
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     impl_->process = pi.hProcess;
@@ -222,6 +309,83 @@ std::string Process::stderrText() {
     return impl_->errText;
 }
 
+void Process::setLowPriority(bool low) { impl_->lowPriority = low; }
+
+// ---- download slots ------------------------------------------------------
+
+struct DownloadSlot::Impl {
+    HANDLE wakeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::vector<HANDLE> mutexes;  // slot i = "Local\\PodcastMP3.DownloadSlot.<i>"
+    int held = -1;
+
+    ~Impl() {
+        for (HANDLE h : mutexes)
+            if (h) CloseHandle(h);
+        if (wakeEvent) CloseHandle(wakeEvent);
+    }
+    void open(int limit) {
+        while ((int)mutexes.size() < limit) {
+            std::wstring name = L"Local\\PodcastMP3.DownloadSlot." + std::to_wstring(mutexes.size());
+            mutexes.push_back(CreateMutexW(nullptr, FALSE, name.c_str()));
+        }
+    }
+    // Waits on the wake event and the first `limit` slots; -1 when woken,
+    // -2 on a timeout or error, else the slot taken.
+    int wait(int limit, DWORD timeout) {
+        open(limit);
+        std::vector<HANDLE> handles = {wakeEvent};
+        std::vector<int> index;
+        for (int i = 0; i < limit; ++i)
+            if (mutexes[(size_t)i]) {
+                handles.push_back(mutexes[(size_t)i]);
+                index.push_back(i);
+            }
+        if (index.empty()) return -2;
+        DWORD r = WaitForMultipleObjects((DWORD)handles.size(), handles.data(), FALSE, timeout);
+        if (r == WAIT_OBJECT_0) return -1;
+        // WAIT_ABANDONED: the job holding it ended without giving it back
+        // (crashed); the slot is ours now all the same.
+        DWORD base = (r >= WAIT_ABANDONED_0 && r < WAIT_ABANDONED_0 + handles.size()) ? WAIT_ABANDONED_0 : WAIT_OBJECT_0;
+        DWORD k = r - base;
+        if (k >= 1 && k < handles.size()) return index[k - 1];
+        return -2;
+    }
+};
+
+DownloadSlot::DownloadSlot() : impl_(new Impl) {}
+DownloadSlot::~DownloadSlot() { release(); }
+
+static int clampSlots(int limit) { return limit < 1 ? 1 : limit > kMaxDownloadSlots ? kMaxDownloadSlots : limit; }
+
+bool DownloadSlot::tryAcquire(int limit) {
+    if (impl_->held >= 0) return true;
+    int r = impl_->wait(clampSlots(limit), 0);
+    if (r >= 0) impl_->held = r;
+    return r >= 0;
+}
+
+bool DownloadSlot::acquire(int limit) {
+    if (impl_->held >= 0) return true;
+    int r = impl_->wait(clampSlots(limit), INFINITE);
+    if (r == -1) return false;
+    // -2: the slots could not be made (should not happen); run anyway rather
+    // than never.
+    if (r >= 0) impl_->held = r;
+    return true;
+}
+
+void DownloadSlot::wake() {
+    if (impl_->wakeEvent) SetEvent(impl_->wakeEvent);
+}
+
+void DownloadSlot::release() {
+    if (impl_->held < 0) return;
+    ReleaseMutex(impl_->mutexes[(size_t)impl_->held]);
+    impl_->held = -1;
+}
+
+bool DownloadSlot::held() const { return impl_->held >= 0; }
+
 bool spawnDetached(const std::vector<std::string>& args, std::string& err, bool hideWindow) {
     std::wstring cmd = buildCommandLine(args);
     std::wstring app = widen(args[0]);
@@ -261,6 +425,7 @@ struct Process::Impl {
     bool waited = false;
     int exitCode = -1;
     std::atomic<bool> killed{false};
+    bool lowPriority = true;
 
     ~Impl() {
         if (errThread.joinable()) errThread.join();
@@ -288,6 +453,7 @@ bool Process::start(const std::vector<std::string>& args, std::string& err) {
     std::vector<char*> argv;
     for (auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
     argv.push_back(nullptr);
+    const bool lowPriority = impl_->lowPriority;
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -296,6 +462,7 @@ bool Process::start(const std::vector<std::string>& args, std::string& err) {
     }
     if (pid == 0) {
         setpgid(0, 0);  // own process group so kill() reaches grandchildren
+        if (lowPriority) setpriority(PRIO_PROCESS, 0, 10);
         int nul = open("/dev/null", O_RDONLY);
         dup2(nul, 0);
         dup2(outPipe[1], 1);
@@ -375,6 +542,58 @@ std::string Process::stderrText() {
     std::lock_guard<std::mutex> lock(impl_->errMutex);
     return impl_->errText;
 }
+
+void Process::setLowPriority(bool low) { impl_->lowPriority = low; }
+
+void raiseOwnPriority() {}
+
+// ---- download slots ------------------------------------------------------
+
+struct DownloadSlot::Impl {
+    std::atomic<bool> woken{false};
+    int fd = -1;  // the locked slot file
+};
+
+DownloadSlot::DownloadSlot() : impl_(new Impl) {}
+DownloadSlot::~DownloadSlot() { release(); }
+
+static int clampSlots(int limit) { return limit < 1 ? 1 : limit > kMaxDownloadSlots ? kMaxDownloadSlots : limit; }
+
+bool DownloadSlot::tryAcquire(int limit) {
+    if (impl_->fd >= 0) return true;
+    std::error_code ec;
+    const fs::path dir = dataDir() / "slots";
+    fs::create_directories(dir, ec);
+    for (int i = 0; i < clampSlots(limit); ++i) {
+        std::string file = pathToUtf8(dir / ("slot-" + std::to_string(i) + ".lock"));
+        int fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (fd < 0) continue;
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            impl_->fd = fd;
+            return true;
+        }
+        close(fd);
+    }
+    return false;
+}
+
+bool DownloadSlot::acquire(int limit) {
+    while (!impl_->woken) {
+        if (tryAcquire(limit)) return true;
+        for (int i = 0; i < 4 && !impl_->woken; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return false;
+}
+
+void DownloadSlot::wake() { impl_->woken = true; }
+
+void DownloadSlot::release() {
+    if (impl_->fd < 0) return;
+    close(impl_->fd);  // also drops the lock
+    impl_->fd = -1;
+}
+
+bool DownloadSlot::held() const { return impl_->fd >= 0; }
 
 bool spawnDetached(const std::vector<std::string>& args, std::string& err, bool) {
     std::vector<char*> argv;

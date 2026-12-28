@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.32
+
+- Many downloads can be queued without slowing the computer down. yt-dlp,
+  deno and ffmpeg now run at low priority: idle CPU priority (they only use
+  the processor when nothing else wants it, also every program they start),
+  low disk priority and low memory priority. The progress windows and the
+  helper Edge talks to run at above-normal priority, so a middle-click still
+  opens its window at once while other downloads are busy. Downloads take
+  longer while you keep the computer busy with something else.
+- At most 3 downloads run at the same time; more wait in their progress
+  window ("Waiting: 3 downloads are running. This one starts when one of
+  them is done.") and start roughly in the order they were queued. Change the number
+  under "Downloads at once" in the toolbar popup (1 to 15). Cancel works on
+  a waiting download too. A changed number counts for downloads started
+  after the change.
+- The popup's "MP3 length" lookup still runs at normal priority, so it
+  answers quickly while downloads are running.
+- Tests: pmp3tests covers the download slots (taking, waiting, waking on
+  cancel, a job waiting and then going on), the new setting and the lower
+  priority of the tools (nice 10 on Linux).
+
 ## 0.1.31
 
 - A page with no video or audio at all, such as a written news article (for

@@ -22,7 +22,11 @@ struct Settings {
     // Placeholders: {title} {channel} {date} {speed} {speedtag} {id}
     std::string fileNameTemplate = "{date} {speed}x {title}";
     int autoCloseSeconds = 30;         // job window closes this long after success (0 = stay open)
+    // Downloads that run at the same time (1..kMaxDownloadSlots); the others
+    // wait in their progress window until one finishes.
+    int maxParallel = 3;
 };
+const int kMaxDownloadSlots = 15;
 
 // %APPDATA%\PodcastMP3 on Windows, ~/.config/podcastmp3 on Linux.
 fs::path settingsDir();
